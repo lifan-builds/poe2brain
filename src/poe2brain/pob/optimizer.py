@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal
@@ -1548,17 +1549,18 @@ class _RuneAugmentCatalog:
 
     def __init__(self, db: Any) -> None:
         self._db = db
-        self._cache: dict[str, tuple[dict[str, list[str]], bool]] = {}
+        self._cache: dict[str, tuple[dict[str, list[str]], bool, int | None]] = {}
 
-    def lookup(self, aug_name: str) -> tuple[dict[str, list[str]], bool]:
+    def lookup(self, aug_name: str) -> tuple[dict[str, list[str]], bool, int | None]:
         if aug_name not in self._cache:
             q_norm = aug_name.strip().replace("\u2019", "'")
             eff_map: dict[str, list[str]] = {}
             overwritable = True
+            limit = None
             if q_norm:
                 row = self._db.query_one(
                     """
-                    SELECT slot_effects_json, is_socket_bound
+                    SELECT slot_effects_json, is_socket_bound, limit_count
                     FROM augments
                     WHERE is_live_poe2 = 1
                       AND name NOT LIKE '[DNT%'
@@ -1571,7 +1573,8 @@ class _RuneAugmentCatalog:
                     raw_eff = json.loads(row["slot_effects_json"] or "{}")
                     eff_map = {str(k): [str(x) for x in v] for k, v in raw_eff.items()}
                     overwritable = not bool(row["is_socket_bound"])
-            self._cache[aug_name] = (eff_map, overwritable)
+                    limit = row["limit_count"]
+            self._cache[aug_name] = (eff_map, overwritable, limit)
         return self._cache[aug_name]
 
     def slot_effect_line(
@@ -1581,7 +1584,7 @@ class _RuneAugmentCatalog:
         *,
         fallback: str = "",
     ) -> tuple[str, bool]:
-        eff_map, overwritable = self.lookup(aug_name)
+        eff_map, overwritable, _ = self.lookup(aug_name)
         aliases = {
             "All": ("All", "All Equipment"),
             "Shield": ("Shield", "Shields", "Other Shields", "Parrying Shields"),
@@ -1726,7 +1729,7 @@ def _plan_rune_sockets(
                 cat: Literal["armour", "weapon", "shield", "focus", "other"] = "armour"
                 armour_socks += s_cnt
             elif s_name in weapon_slots:
-                if "shield" in item_type:
+                if any(k in item_type for k in ("shield", "targe", "buckler")):
                     cat = "shield"
                     armour_socks += s_cnt
                 elif "focus" in item_type:
@@ -1794,19 +1797,15 @@ def _plan_rune_sockets(
         running_cost = 0.0
         notes: list[str] = list(locked_notes)
 
-        quipolatl_slots = [
-            sl
-            for sl, rlist in all_equipped_runes_by_slot.items()
-            for rn in rlist
-            if rn.strip().lower() == "soul core of quipolatl"
-        ]
-        if len(quipolatl_slots) >= 2:
-            q_slots_str = ", ".join(dict.fromkeys(quipolatl_slots))
-            notes.append(
-                f"PoE2 1.0.0: Soul Core of Quipolatl is Limited to 1 across all sockets "
-                f"(found {len(quipolatl_slots)} copies in {q_slots_str}; "
-                "source: https://pathofexile2.com/community/post/683)."
-            )
+        socket_counts = Counter(
+            name.strip().casefold()
+            for runes in all_equipped_runes_by_slot.values()
+            for name in runes
+        )
+        for name, count in socket_counts.items():
+            limit = aug_catalog.lookup(name)[2]
+            if limit and count > limit:
+                notes.append(f"{name} is Limited to {limit} across all sockets (found {count}).")
         body_runes = [
             rn.strip().lower() for rn in all_equipped_runes_by_slot.get("Body Armour", ())
         ]
@@ -1853,9 +1852,7 @@ def _plan_rune_sockets(
                         free_socks -= 1
 
                 while (
-                    free_socks > 0
-                    and remaining_deficits["chaos"] >= 10.0
-                    and chaos_rune_gain > 0.0
+                    free_socks > 0 and remaining_deficits["chaos"] >= 10.0 and chaos_rune_gain > 0.0
                 ):
                     u_cost = _quote_ex(chaos_rune_name)
                     if not _can_afford(u_cost):
@@ -1912,9 +1909,9 @@ def _plan_rune_sockets(
                     free_socks -= 1
 
             elif cat == "weapon":
-                is_wand_or_staff = (
-                    any(k in item_title.lower() for k in ("wand", "staff", "sceptre")) or is_caster
-                )
+                is_wand_or_staff = bool(
+                    re.search(r"\b(?:wand|staff|sceptre)\b", item_title, re.I)
+                ) or (is_caster and "quarterstaff" not in item_title.lower())
                 while free_socks > 0:
                     if (
                         objective == "spirit" or stats.spirit_unreserved < 0
@@ -1984,7 +1981,7 @@ def _plan_rune_sockets(
                 if "sceptre" in t_type or "sceptre" in t_title.lower():
                     slot_keys = ("Sceptre", "All")
                     cand_pool = list(_SCEPTRE_CANDIDATES)
-                elif any(k in t_type or k in t_title.lower() for k in ("wand", "staff")):
+                elif re.search(r"\b(?:wand|staff)\b", f"{t_type} {t_title}", re.I):
                     slot_keys = ("Wand or Staff", "All")
                     cand_pool = list(_CASTER_WEAPON_CANDIDATES)
                 else:
@@ -2005,23 +2002,15 @@ def _plan_rune_sockets(
             cand_meta: dict[str, tuple[str, bool, float | None, int]] = {}
             cur_equipped_runes = equipped_runes_by_slot.get(t_slot, [])
             cur_locked_runes = locked_by_slot.get(t_slot, [])
-            quipolatl_elsewhere = any(
-                rn.strip().lower() == "soul core of quipolatl"
-                for sl, rlist in all_equipped_runes_by_slot.items()
-                if sl != t_slot
-                for rn in rlist
-            )
-            quipolatl_locked_here = any(
-                rn.strip().lower() == "soul core of quipolatl" for rn in cur_locked_runes
-            )
+            occupied = socket_counts.copy()
+            occupied.subtract(r.strip().casefold() for r in cur_equipped_runes)
+            occupied.update(r.strip().casefold() for r in cur_locked_runes)
             noop_cands: list[str] = []
             for cand_name in dict.fromkeys(cand_pool):
-                is_quipolatl = cand_name.strip().lower() == "soul core of quipolatl"
-                if is_quipolatl and (quipolatl_elsewhere or quipolatl_locked_here):
-                    notes.append(
-                        "Excluded Soul Core of Quipolatl (Limited to 1 in PoE2 1.0.0 — "
-                        "already socketed in another slot)."
-                    )
+                limit = aug_catalog.lookup(cand_name)[2]
+                available = limit - occupied[cand_name.casefold()] if limit else t_socks
+                if available <= 0:
+                    notes.append(f"Excluded {cand_name} (Limited to {limit}, already socketed).")
                     continue
                 eff_line, overwritable = aug_catalog.slot_effect_line(cand_name, slot_keys)
                 if not eff_line or not overwritable:
@@ -2032,9 +2021,9 @@ def _plan_rune_sockets(
                     and "30% increased spell damage" in eff_line.lower()
                 ):
                     eff_line = "50% increased Spell Damage (1.0 Greater Iron Rune)"
-                cand_fill = 1 if is_quipolatl else t_socks
-                if is_quipolatl:
-                    eff_line = f"{eff_line} (Limit 1 in 1.0)"
+                cand_fill = min(available, t_socks)
+                if limit:
+                    eff_line = f"{eff_line} (Limit {limit})"
                 u_cost = _quote_ex(cand_name)
                 if (
                     max_budget_exalted is not None
@@ -2045,7 +2034,7 @@ def _plan_rune_sockets(
                 cand_meta[cand_name] = (eff_line, overwritable, u_cost, cand_fill)
                 if cand_fill < t_socks:
                     filler_rune = "Greater Iron Rune"
-                    new_slot_runes = [cand_name, *([filler_rune] * (t_socks - cand_fill))]
+                    new_slot_runes = [cand_name] * cand_fill + [filler_rune] * (t_socks - cand_fill)
                 else:
                     new_slot_runes = [cand_name] * cand_fill
                 proposed_runes = [*cur_locked_runes, *new_slot_runes]

@@ -12,7 +12,7 @@ from functools import partial
 from itertools import product
 from typing import Any, NamedTuple
 
-from poe2brain.crafting.auto_target import _DEFAULT_SLOT_CRAFT_BASES, _normalize_pattern
+from poe2brain.crafting.auto_target import _normalize_pattern
 from poe2brain.crafting.mdp_solver import PriceBook
 from poe2brain.crafting.mechanics import OmenEffect, OperatorKind, forced_mod_is_fractured
 from poe2brain.crafting.pool import (
@@ -28,14 +28,14 @@ from poe2brain.crafting.pool_catalog import _split_stat_clauses
 from poe2brain.crafting.synthesize import apply_finishing_step, apply_minimum_roll, median_roll
 from poe2brain.knowledge.semantics import excludes_bolts, game_semantics, resistance_elements
 from poe2brain.models.common import AffixSide
-from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
+from poe2brain.models.items import EXPLICIT_DOMAINS, ItemRarity, ModDomain, ParsedItem
 from poe2brain.trade.arbitrage_orderbook import _positive_rate, estimate_leg_gold, unit_exalted
 from poe2brain.trade.economy_sources import (
     _LeagueSnapshot,
     normalize_market_slug,
 )
 from poe2brain.trade.stat_matcher import match_mod_line
-from poe2brain.trade.trade2_client import Trade2Client, parse_fetch_item
+from poe2brain.trade.trade2_client import Trade2Client, parse_fetch_item, with_trade_status
 
 
 def _successful_roll(
@@ -116,11 +116,7 @@ def _opposite(side: AffixSide) -> AffixSide:
 
 def _removal_lines(item: ParsedItem, state: CraftingState, index: int) -> list[int]:
     # The state parser can join adjacent Trade2 lines into a single hybrid affix.
-    explicit = [
-        i
-        for i, m in enumerate(item.mods)
-        if m.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED)
-    ]
+    explicit = [i for i, m in enumerate(item.mods) if m.domain in EXPLICIT_DOMAINS]
     cursor = 0
     for mod in state.mods[: index + 1]:
         size = 1
@@ -164,9 +160,42 @@ def _operators(engine: ModPoolEngine, state: CraftingState) -> Iterator[Operator
 
 
 def semi_recipes(engine: ModPoolEngine, slot: str, ilvl: int) -> dict[str, Any]:
-    base = engine.resolve_base(_DEFAULT_SLOT_CRAFT_BASES.get(slot.strip().lower(), slot))
+    from poe2brain.crafting.catalog_data import _CLASS_ALIAS_TO_EXACT_SLUG
+    from poe2brain.knowledge.zh_aliases import translate_zh_query
+    from poe2brain.pob.slots import normalize_slot_name
+    from poe2brain.trade.item_parser import resolve_slot_or_category
+    from poe2brain.trade.link_builder import _TRADE_CAT_TO_MOD_SLUGS, matches_mod_pool
+
+    # A slot can span several crafting pools. Resolve each once and label its recipes.
+    name = translate_zh_query(slot.strip())
+    canonical = normalize_slot_name(name)
+    if name.lower() in _CLASS_ALIAS_TO_EXACT_SLUG:
+        # Let the crafting catalog resolve the exact class before Trade2 groups it.
+        prefixes = ()
+    elif canonical.startswith("Weapon 2"):
+        prefixes = ("Shields_", "Quivers", "Bucklers", "Foci")
+    else:
+        category = resolve_slot_or_category(canonical)
+        prefixes = tuple(
+            prefix
+            for key, names in _TRADE_CAT_TO_MOD_SLUGS.items()
+            if key == category or key.startswith(f"{category}.")
+            for prefix in names
+        )
+    pools = (
+        sorted(
+            {
+                b.slug
+                for b in game_semantics(engine.db_path).bases.values()
+                if b.live and b.craftable and b.slug and matches_mod_pool(b.slug, prefixes)
+            }
+        )
+        if prefixes
+        else []
+    )
+    bases = [engine.resolve_base(pool) for pool in pools] or [engine.resolve_base(slot)]
     rows = []
-    for rarity in (ItemRarity.MAGIC, ItemRarity.RARE):
+    for base, rarity in product(bases, (ItemRarity.MAGIC, ItemRarity.RARE)):
         state = CraftingState(base=base, rarity=rarity, ilvl=ilvl)
         for spec in _operators(engine, state):
             if spec.kind == OperatorKind.RESIST_FLUX and rarity == ItemRarity.MAGIC:
@@ -176,6 +205,7 @@ def semi_recipes(engine: ModPoolEngine, slot: str, ilvl: int) -> dict[str, Any]:
                 continue
             rows.append(
                 {
+                    "base_group": base.poe2db_slug,
                     "lever": spec.lever.name,
                     "kind": spec.kind.value,
                     "rarity": rarity.value,
@@ -185,7 +215,12 @@ def semi_recipes(engine: ModPoolEngine, slot: str, ilvl: int) -> dict[str, Any]:
                     "boss_omens": {r.boss: r.name for r in spec.omen_rules if r.boss},
                 }
             )
-    return {"slot": slot, "base": base.name, "ilvl": ilvl, "recipes": rows}
+    return {
+        "slot": slot,
+        "base": bases[0].name if len(bases) == 1 else None,
+        "ilvl": ilvl,
+        "recipes": rows,
+    }
 
 
 class _Outcome(NamedTuple):
@@ -730,7 +765,7 @@ _BODY_ES = "#% increased Energy Shield from Equipped Body Armour"
 
 def _explicit_roll(item: ParsedItem, label: str) -> float | None:
     for mod in item.mods:
-        if mod.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED):
+        if mod.domain in EXPLICIT_DOMAINS:
             stat = match_mod_line(mod.raw_text, mod.domain)
             if stat and stat.ref == label:
                 return stat.value
@@ -903,6 +938,8 @@ def evaluate_light_craft(
     residual_value: float = 0,
 ) -> dict[str, Any]:
     """Price Trade2 fetch records or a fresh, currency-unrestricted finished sample."""
+    query = with_trade_status((finished_query or {}).get("query", finished_query or {}))
+    instant = query["status"]["option"] == "securable"
     raw = base["item"]
     item = parse_fetch_item(raw)
     rates = {"exalted": 1.0, "divine": snap.rates.divine_exalted, "chaos": snap.rates.chaos_exalted}
@@ -916,7 +953,14 @@ def evaluate_light_craft(
     listing = trade2.parse_listing(
         base, league=league, currency_rates=rates, allow_economy_lookup=False
     )
-    if listing is None or item.corrupted or item.sanctified or item.mirrored or not item.identified:
+    if (
+        listing is None
+        or (instant and not listing.is_instant_buyout)
+        or item.corrupted
+        or item.sanctified
+        or item.mirrored
+        or not item.identified
+    ):
         return reject("ineligible_base")
     prices = {**market_prices, **(prices_ex or {}), "Exalted Orb": 1.0}
 
@@ -937,7 +981,7 @@ def evaluate_light_craft(
         from poe2brain.trade.ee2_bundle import get_default_bundle
         from poe2brain.trade.value_picks import _extract_weight_group_bounds, _matches_weight_bounds
 
-        query = deepcopy(finished_query.get("query", finished_query))
+        query = deepcopy(query)
         # Public search approximates a sum with a count. Score the original query on
         # both fetched listings and simulated rolls, before choosing the price floor.
         if weights := _extract_weight_group_bounds(query):
@@ -952,7 +996,7 @@ def evaluate_light_craft(
         trade_filters.pop("account", None)
         query["type"] = item.base_type
         payload = {"query": query, "sort": {"price": "asc"}}
-        result = trade2.search(payload, league=league, status_option="available")
+        result = trade2.search(payload, league=league)
         receipt["search_total"] = result.total
         finished = trade2.fetch(result.result, query_id=result.id, max_items=10)
 
@@ -974,7 +1018,7 @@ def evaluate_light_craft(
         comp = trade2.parse_listing(
             row, league=league, currency_rates=rates, allow_economy_lookup=False
         )
-        if comp is not None:
+        if comp is not None and (not instant or comp.is_instant_buyout):
             comps.append((comp, other))
     receipt.update(sample_size=len(finished or ()), matching_comps=len(comps))
     if not comps:

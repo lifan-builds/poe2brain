@@ -175,7 +175,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
             "Detonation Time",
             "0.4s",
             "1.6 metres",
-            "Limit is 5",
+            "Limit is 7",
         ),
         "duelist_stances_valour_parry_1_0": ("Valour", "20%", "40 Valour", "Darkness", "Targes"),
         "runic_ward_influx_bindings_1_0": (
@@ -231,7 +231,8 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
     ):
         assert term in classes
     for card in raw_facts:
-        assert card["patch_verified"] == "1.0.0", f"{card['slug']} not patch_verified=1.0.0"
+        expected_patch = "1.0.1" if "GGG 2026-12-" in card["source_ref"] else "1.0.0"
+        assert card["patch_verified"] == expected_patch, card["slug"]
         assert card.get("preliminary") is not True, f"{card['slug']} still marked preliminary"
 
     unmodeled = {
@@ -488,7 +489,7 @@ def test_layer1_mechanics_facts_json_and_sqlite_have_official_1_0_deltas(tmp_pat
         "50% Less Damage",
         "Molten Fissures",
         "0.5s (previously 0.2s)",
-        "70% less damage with Aftershocks",
+        "40% less damage with Aftershocks",
     ):
         assert needle in melee_card["poe2_live_rule"], f"Missing A9 melee detail: {needle}"
 
@@ -1151,6 +1152,27 @@ def test_layer2_hc_audit_corrupted_blood_2x_and_6_charm_slots() -> None:
     by_id_10 = {r.risk_id: r for r in risks_10_tree}
     assert "corrupted_blood_1_0_burst_doubler" in by_id_10
     assert "charm_slots_1_0_capacity" in by_id_10
+
+
+def test_warband_choices_belong_to_lessons_in_war(tmp_path: Path) -> None:
+    from poe2brain.knowledge.mechanics import _load_probe_context, _probe_warband_1_0
+
+    root = tmp_path / "src" / "TreeData" / "1_0"
+    root.mkdir(parents=True)
+    lesson = {
+        "name": "Lessons in War",
+        "isMultipleChoiceVariant": True,
+        "options": [
+            {"effectId": 19007, "name": "Mutewind"},
+            {"effectId": 19993, "name": "Redblade"},
+            {"effectId": 20051, "name": "Brinerot"},
+        ],
+    }
+    unrelated = {"options": [{"effectId": 19007, "name": "Redblade"}]}
+    (root / "tree.json").write_text(json.dumps({"nodes": {"635": lesson, "1": unrelated}}))
+    with GamedataDB() as db:
+        checks = _probe_warband_1_0(_load_probe_context(db, tmp_path))
+    assert [ok for _, ok, _ in checks] == [False, False, True]
 
 
 def test_layer4_verify_mechanics_uses_dynamic_tree_and_1_0_probes(tmp_path: Path) -> None:

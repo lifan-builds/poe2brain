@@ -384,9 +384,11 @@ def resolve_market_quote(
         dist = raw_res.get("distribution") or {}
         sec_cnt = int(dist.get("count_securable") or 0)
         tot_matches = int(raw_res.get("total_matches") or 0)
-        sec_min = raw_res.get("min_exalted") or dist.get("securable_min_exalted")
-        sec_p10 = raw_res.get("p10_exalted") or sec_min
-        sec_med = raw_res.get("median_exalted") or dist.get("securable_median_exalted")
+        sec_min = dist.get("securable_min_exalted")
+        sec_med = dist.get("securable_median_exalted")
+        sec_p10 = dist.get("securable_p10_exalted")
+        if sec_p10 is None and sec_cnt == dist.get("count_deduplicated"):
+            sec_p10 = raw_res.get("p10_exalted")
 
         if sec_cnt > 0 and sec_min is not None and float(sec_min) > 0:
             if is_exit:

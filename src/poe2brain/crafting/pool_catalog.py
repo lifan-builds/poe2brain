@@ -7,7 +7,7 @@ import math
 import re
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ from poe2brain.crafting.catalog_data import (
 from poe2brain.crafting.mechanics import (
     LEVER_ALIASES,
     OFFICIAL_1_0_PATCH_NOTES_URL,
+    parse_currency_rule,
 )
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
@@ -539,6 +540,7 @@ class CraftingMod:
     is_abyss_mark: bool = False
     pending_mark: str | None = None
     reforged_by: str | None = None
+    crafted: bool = False
 
     @classmethod
     def from_entry(
@@ -547,6 +549,7 @@ class CraftingMod:
         *,
         fractured: bool = False,
         is_desecrated: bool | None = None,
+        crafted: bool = False,
     ) -> CraftingMod:
         desec = is_desecrated if is_desecrated is not None else (entry.source_pool == "desecrated")
         return cls(
@@ -561,6 +564,7 @@ class CraftingMod:
             adds_tags=entry.adds_tags,
             mod_tags=entry.mod_tags,
             fractured=fractured,
+            crafted=crafted,
             is_desecrated=desec,
             is_abyss_mark=(
                 "Mark of the Abyssal Lord" in entry.stat_text
@@ -579,6 +583,15 @@ class CraftingState:
     catalyst_tag: str | None = None
     extra_blocked_families: frozenset[str] = field(default_factory=frozenset)
 
+    rune_sockets: int = 0
+    socketed_runes: tuple[str, ...] | None = ()
+
+    crafted_modifier_limit: int = 1
+
+    @property
+    def crafted_count(self) -> int:
+        return sum(m.crafted for m in self.mods)
+
     def clone(self) -> CraftingState:
         return CraftingState(
             base=self.base,
@@ -588,6 +601,9 @@ class CraftingState:
             quality=self.quality,
             catalyst_tag=self.catalyst_tag,
             extra_blocked_families=self.extra_blocked_families,
+            rune_sockets=self.rune_sockets,
+            socketed_runes=self.socketed_runes,
+            crafted_modifier_limit=self.crafted_modifier_limit,
         )
 
     @property
@@ -608,11 +624,15 @@ class CraftingState:
 
     def has_open_prefix(self, rarity: ItemRarity | None = None) -> bool:
         max_p, _ = self.max_slots_for_rarity(rarity)
-        return self.prefix_count < max_p
+        return self.prefix_count < max_p and not self.unresolved_sides
 
     def has_open_suffix(self, rarity: ItemRarity | None = None) -> bool:
         _, max_s = self.max_slots_for_rarity(rarity)
-        return self.suffix_count < max_s
+        return self.suffix_count < max_s and not self.unresolved_sides
+
+    @property
+    def unresolved_sides(self) -> bool:
+        return any(m.affix_side == AffixSide.NONE for m in self.mods)
 
     @property
     def has_fractured(self) -> bool:
@@ -650,6 +670,7 @@ class TargetSpec:
     matching_entries: tuple[ModEntry, ...]
     max_display_tier: int | None = 1
     defaulted_to_t1: bool = False
+    min_roll: float | None = None
 
     def is_satisfied_by(self, state: CraftingState) -> bool:
         return any(m.mod_id in self.matching_mod_ids for m in state.mods)
@@ -976,9 +997,7 @@ class PoolCatalog:
 
         # 2. Match by class alias or poe2db_slug directly (prefer neutral base)
         if row is None:
-            slug_probe_direct = _CLASS_ALIAS_TO_EXACT_SLUG.get(
-                cache_key, clean.replace(" ", "_")
-            )
+            slug_probe_direct = _CLASS_ALIAS_TO_EXACT_SLUG.get(cache_key, clean.replace(" ", "_"))
             slug_candidates = self._conn.execute(
                 """
                 SELECT * FROM base_items
@@ -1125,7 +1144,8 @@ class PoolCatalog:
                                 base_slug,
                                 lv,
                                 source_pool=(
-                                    "essence" if frow["source_pool"] == "normal"
+                                    "essence"
+                                    if frow["source_pool"] == "normal"
                                     else frow["source_pool"]
                                 ),
                             )
@@ -1143,7 +1163,8 @@ class PoolCatalog:
             entry = self.lookup_forced_mod_entry(base, lever)
             return [entry] if entry else []
         return [
-            m for m in self.get_mod_tiers(base.poe2db_slug)
+            m
+            for m in self.get_mod_tiers(base.poe2db_slug)
             if m.currency_name == lever.name and m.weight > 0
         ]
 
@@ -1328,9 +1349,7 @@ class PoolCatalog:
             )
         ilvl_ok.sort(key=lambda m: m.display_tier)
         if explicit_tier_given and max_tier is not None and ilvl_ok[0].display_tier > max_tier:
-            raise ValueError(
-                f"T{max_tier} {query!r} requires higher item level than ilvl={ilvl}"
-            )
+            raise ValueError(f"T{max_tier} {query!r} requires higher item level than ilvl={ilvl}")
         best_available_tier = ilvl_ok[0].display_tier
         effective_max_tier = (
             max(best_available_tier, max_tier) if max_tier is not None else ilvl_ok[-1].display_tier
@@ -1399,6 +1418,7 @@ class PoolCatalog:
             matching_mod_ids=frozenset(m.mod_id for m in chosen),
             matching_entries=tuple(chosen),
             max_display_tier=effective_max_tier,
+            min_roll=requested_val,
             defaulted_to_t1=(
                 not explicit_tier_given and requested_val is None and effective_max_tier == 1
             ),
@@ -1528,12 +1548,19 @@ class PoolCatalog:
 
             return best_entry
 
+        # Fractured crafted modifiers have only the fractured domain on the
+        # clipboard. Resolve their second property from the granting currency.
+        def is_crafted(domain: ModDomain, entry: ModEntry | None) -> bool:
+            if domain == ModDomain.CRAFTED:
+                return True
+            if domain != ModDomain.FRACTURED or not entry or not entry.currency_name:
+                return False
+            lever = self._levers_by_key.get(_norm_key(entry.currency_name))
+            rule = parse_currency_rule(lever, db_path=self.db_path) if lever else None
+            return bool(rule and rule.adds_crafted)
+
         craft_mods: list[CraftingMod] = []
-        eff_pmods = [
-            pm
-            for pm in item.mods
-            if pm.domain in (ModDomain.EXPLICIT, ModDomain.FRACTURED, ModDomain.DESECRATED)
-        ]
+        eff_pmods = item.crafting_mods()
         idx_pm = 0
         while idx_pm < len(eff_pmods):
             pmod = eff_pmods[idx_pm]
@@ -1542,6 +1569,7 @@ class PoolCatalog:
                 if (
                     pmod.domain == nxt_pm.domain
                     and pmod.affix_name == nxt_pm.affix_name
+                    and pmod.affix_side == nxt_pm.affix_side
                 ):
                     combo_text = f"{pmod.raw_text}\n{nxt_pm.raw_text}"
                     combo_pat = _strip_numbers_to_pattern(combo_text)
@@ -1576,6 +1604,7 @@ class PoolCatalog:
                                     CraftingMod.from_entry(
                                         chosen_combo,
                                         fractured=(pmod.domain == ModDomain.FRACTURED),
+                                        crafted=is_crafted(pmod.domain, chosen_combo),
                                         is_desecrated=(pmod.domain == ModDomain.DESECRATED),
                                     )
                                 )
@@ -1601,6 +1630,7 @@ class PoolCatalog:
                     CraftingMod.from_entry(
                         chosen,
                         fractured=(pmod.domain == ModDomain.FRACTURED),
+                        crafted=is_crafted(pmod.domain, chosen),
                         is_desecrated=(pmod.domain == ModDomain.DESECRATED),
                     )
                 )
@@ -1608,7 +1638,7 @@ class PoolCatalog:
                 side = (
                     pmod.affix_side
                     if pmod.affix_side in (AffixSide.PREFIX, AffixSide.SUFFIX)
-                    else AffixSide.PREFIX
+                    else AffixSide.NONE
                 )
                 syn_fam = f"Unknown_{len(craft_mods)}"
                 craft_mods.append(
@@ -1622,17 +1652,30 @@ class PoolCatalog:
                         required_level=pmod.required_level or 1,
                         stat_text=pmod.raw_text,
                         fractured=(pmod.domain == ModDomain.FRACTURED),
+                        crafted=pmod.domain == ModDomain.CRAFTED,
                         is_desecrated=(pmod.domain == ModDomain.DESECRATED),
                     )
                 )
             idx_pm += 1
 
+        if item.extra_suffixes:
+            base = replace(base, max_suffixes=base.max_suffixes + item.extra_suffixes)
         cat_tag = item.catalyst_type.split()[0].lower() if item.catalyst_type else None
+        rune_effect_lines = {m.raw_text for m in item.mods if m.domain == ModDomain.RUNE}
+        effect_only_runes = bool(rune_effect_lines) and (
+            not item.socketed_runes
+            or all(entry in rune_effect_lines for entry in item.socketed_runes)
+        )
         return CraftingState(
             base=base,
             ilvl=ilvl,
             rarity=item.rarity,
             mods=craft_mods,
+            crafted_modifier_limit=item.crafted_modifier_limit,
             quality=item.quality,
             catalyst_tag=cat_tag,
+            rune_sockets=item.rune_sockets,
+            # A combined rune effect can come from several sockets. Keep an unknown
+            # count when input supplies only rune effects, without socketed rune identities.
+            socketed_runes=None if effect_only_runes else tuple(item.socketed_runes),
         )

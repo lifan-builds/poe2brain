@@ -509,6 +509,19 @@ def _render_craft_plan(data: dict[str, Any]) -> None:
 
 @craft_app.command("plan")
 def craft_plan_cmd(
+    compare_routes: Annotated[
+        Path | None,
+        typer.Option(
+            "--compare-routes",
+            help=(
+                "Compare finished, semi-finished and white or blue bases. JSON with finished_ex "
+                "or weighted finished_search, semi_finished and from_zero. Each route needs "
+                "base_ex, attempt_ex, success (joint probability), optional continue_chance, "
+                "continue_ex and finish_ex. Replace probabilities with rolls (base and ilvl or "
+                "item_text, targets and currencies) for one or two draws."
+            ),
+        ),
+    ] = None,
     base: Annotated[
         str | None,
         typer.Option(
@@ -616,6 +629,16 @@ def craft_plan_cmd(
     """Solve PoE2 crafting policy (v1 MDP or Hypergraph SSP v2 with --flex/--jackpot)."""
 
     def _compute() -> dict[str, Any]:
+        if compare_routes is not None:
+            import json
+
+            from poe2brain.mcp.crafting_tools import compare_craft_routes
+
+            return compare_craft_routes(
+                league=league,
+                offline_prices=offline_prices,
+                **json.loads(compare_routes.read_text(encoding="utf-8")),
+            )
         raw_item = _read_item_input(file_path=file_path, text=item_text, allow_empty=True)
         from poe2brain.mcp.crafting_tools import execute_craft_plan
 
@@ -641,7 +664,22 @@ def craft_plan_cmd(
             max_targets=max_targets,
         )
 
-    _run_cli(json_output, _compute, _render_craft_plan)
+    _run_cli(json_output, _compute, _render_route_costs if compare_routes else _render_craft_plan)
+
+
+def _render_route_costs(data: dict[str, Any]) -> None:
+    def cost(value: float | None) -> str:
+        return f"{value:.4g} Ex" if value is not None else "unknown"
+
+    console.print(f"Finished {cost(data['finished_ex'])}, best EV {data['winner'] or 'unknown'}")
+    for key in ("semi_finished", "from_zero"):
+        if row := data[key]:
+            console.print(
+                f"{key} EV {cost(row['ev_ex'])}, P90 {cost(row['p90_ex'])}, "
+                f"break-even base {cost(row['base_breakeven_ex'])}"
+            )
+    console.print(f"Break-even finished {cost(data['finished_breakeven_ex'])}")
+    console.print(data["assumptions"])
 
 
 @craft_app.command("plan-v2")
@@ -1029,7 +1067,9 @@ def craft_semi_recipes_cmd(
 
     def render(data: dict[str, Any]) -> None:
         for row in data["recipes"]:
-            console.print(row["rarity"], row["lever"], row["grant"] or row["kind"])
+            console.print(
+                row["base_group"], row["rarity"], row["lever"], row["grant"] or row["kind"]
+            )
             for omen in (*row["side_omens"].values(), *row["boss_omens"].values()):
                 console.print(f"  {omen}")
 
@@ -1147,6 +1187,13 @@ def _render_practice(report: dict[str, Any]) -> None:
         report["ilvl"],
         "seed",
         report["seed"],
+    )
+    slots = report["occupancy"]
+    console.print(
+        f"{slots['explicit']} affixes, {slots['open_prefixes']} open prefixes, "
+        f"{slots['open_suffixes']} open suffixes, {slots['fractured']} fractured, "
+        f"{slots['desecrated']} desecrated, "
+        f"{slots['open_sockets']}/{slots['rune_sockets']} open sockets"
     )
     for i, step in enumerate(report["history"]):
         console.print(i, step["action"], *step["omens"])

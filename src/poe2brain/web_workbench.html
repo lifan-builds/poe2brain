@@ -1,4 +1,30 @@
 <style>
+  #local-entry {
+    display: flex; justify-content: space-between; align-items: center; gap: 14px;
+    margin-bottom: 18px; border-bottom: 1px solid var(--hairline); padding: 0 0 18px;
+  }
+  #local-entry .toolbar-group { flex-wrap: wrap; }
+  #local-entry strong { font: 600 1.25rem var(--font-display); color: var(--bone); }
+  #local-health { display: block; font-size: .85rem; margin-top: 6px; color: var(--jade); }
+  #local-health.warn { color: var(--brass); }
+  #wb-result { scroll-margin-top: 16px; }
+  #wb-diagnosis .wb-metrics {
+    display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 8px 0;
+    font-variant-numeric: tabular-nums; color: var(--bone);
+  }
+  #wb-diagnosis li::marker { color: var(--brass); }
+  #wb-diagnosis { overflow-wrap: anywhere; font-size: .92rem; line-height: 1.55; }
+  #wb-diagnosis h3 { margin: 14px 0 3px; font-size: 1rem; color: var(--brass); }
+  #wb-diagnosis ul { padding-left: 20px; margin: 5px 0 10px; }
+  #wb-diagnosis small { color: var(--ash); }
+  #wb-diagnosis details { margin: 8px 0; }
+  #workbench summary { cursor: pointer; }
+  #wb-goals label { display: block; margin-top: 6px; font-size: .9rem; }
+  #wb-extras > div { display: grid; gap: 6px; margin-bottom: 12px; }
+  @media (max-width: 960px) {
+    #local-entry { align-items: start; flex-direction: column; }
+    #local-entry .btn { padding-inline: 10px; font-size: .84rem; }
+  }
   #studio-modes { max-width: 390px; margin-bottom: 22px; }
   #workbench [hidden] { display: none; }
   #workbench fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
@@ -54,13 +80,21 @@
       <form id="wb-load" class="forge-panel">
         <label class="field-label" for="wb-source" data-zh="导入构筑">Load a build</label>
         <select id="wb-source" class="select-field">
-          <option value="pob_code" data-zh="PoB2 分享码或网址">PoB2 code or URL</option>
+          <option value="pob_code" data-zh="PoB2 分享码或 WeGame 链接">PoB2 code or WeGame URL</option>
           <option value="slot" data-zh="已保存的栏位">Saved slot</option>
           <option value="example:amazon" data-zh="示例 · 亚马逊">Example · Amazon</option>
         </select>
         <textarea id="wb-code" class="code-input" spellcheck="false" required
           aria-label="PoB2" placeholder="eN… / https://pobb.in/…"></textarea>
         <input id="wb-slot" class="text-field" value="main" aria-label="Slot" disabled hidden required>
+        <details id="wb-goals">
+          <summary data-zh="可选 · 检查前提（加载时生效）">Optional requirements (apply on load)</summary>
+          <label for="wb-affixes" data-zh="必需词缀，每行一条，按 PoB2 英文原文匹配（含数值）">Required affixes, one exact PoB2 line per row including rolls</label>
+          <textarea id="wb-affixes" class="code-input" rows="2"></textarea>
+          <label><input type="checkbox" id="wb-leech"> <span data-zh="需要生命偷取">Life leech</span></label>
+          <label><input type="checkbox" id="wb-trigger"> <span data-zh="主技能依赖触发">Triggered main skill</span></label>
+          <label><input type="checkbox" id="wb-flask"> <span data-zh="需要启用药剂">Active flask</span></label>
+        </details>
         <button class="btn btn-primary" data-zh="加载临时副本">Load temporary copy</button>
       </form>
       <details class="forge-panel" id="wb-chat">
@@ -109,6 +143,10 @@
           <select id="wb-equip" class="select-field"></select>
           <label class="field-label" for="wb-item" data-zh="粘贴装备文本（Ctrl+C）">Paste item text (Ctrl+C)</label>
           <textarea id="wb-item" class="code-input" rows="7" required></textarea>
+          <div id="wb-extras"></div>
+          <button type="button" id="wb-add" class="btn" data-zh="＋ 一起试另一件">+ Add another item</button>
+          <label for="wb-cost" class="field-label" data-zh="预计总价（神圣石，可选）">Estimated total (Divine, optional)</label>
+          <input id="wb-cost" type="number" min="0" step="any" class="text-field">
           <button class="btn btn-primary" data-zh="换装并重算">Equip and recalculate</button>
         </form>
         <div id="wb-gems" hidden>
@@ -142,6 +180,7 @@
           <button class="btn" id="wb-export" data-zh="导出 PoB2 分享码">Export PoB2 code</button>
         </div>
       </div>
+      <div id="wb-diagnosis" aria-live="polite"></div>
       <textarea class="code-input" id="wb-exported" aria-label="PoB2" readonly hidden></textarea>
       <table>
         <thead><tr><th data-zh="属性">Stat</th><th data-zh="修改前">Before</th>
@@ -192,10 +231,12 @@ const setWorkbenchLanguage = (() => {
       const data = await response.json();
       if (!data.ok) throw new Error(data.error);
       if (!data.enabled) {
-        status.textContent = tr(data.message, "助手已停用。请设置 ANTHROPIC_API_KEY 或 OPENAI_API_KEY。");
+        status.textContent = tr(data.message + " Local calculations still work.",
+          "聊天未配置，设置 ANTHROPIC_API_KEY 或 OPENAI_API_KEY 后重启。本地计算无需密钥。");
         return;
       }
-      status.textContent = data.provider + " · " + data.profile;
+      status.textContent = [data.provider, ...data.models, data.profile].join(" · ") +
+        tr(" · Provider bills separately", " · 服务商可能另计费");
       for (const tool of data.tools) {
         const label = append(tools, "label", tool.name);
         const box = document.createElement("input");
@@ -239,7 +280,15 @@ const setWorkbenchLanguage = (() => {
         append(detail, "summary", call.name + " · " + call.latency_ms + " ms");
         append(detail, "pre", JSON.stringify(call.arguments, null, 2) + "\n\n" + call.result);
       }
-      if (!data.ok) throw new Error(data.error);
+      if (!data.ok) {
+        const issue = {
+          quota: tr("Check chat credits or retry after the rate limit resets.", "查看聊天额度或稍后重试，可能已限流。"),
+          auth: tr("Check your chat API key.", "请检查聊天服务密钥。"),
+          connection: tr("Check the chat endpoint and network.", "请检查聊天服务地址和网络。"),
+          provider: tr("Retry the chat provider later.", "聊天服务异常，请稍后重试。")
+        }[data.provider_issue];
+        throw new Error((issue ?? data.error) + tr(" Local calculations are independent.", " 本地计算不受影响。"));
+      }
       model.textContent = data.model;
       append(turn, "p", data.answer);
       chat.push({role:"user", content:question}, {role:"assistant", content:data.answer});
@@ -277,8 +326,121 @@ const setWorkbenchLanguage = (() => {
       }
     };
   }
+  let health;
+  function showHealth() {
+    const status = el("local-health");
+    if (health === null) {
+      status.classList.add("warn");
+      status.textContent = tr("Check server · poe2 doctor", "检查服务 · poe2 doctor");
+      return;
+    }
+    if (!health) {
+      status.textContent = tr("Checking local engine…", "正在检查本地引擎…");
+      return;
+    }
+    const cn = health.game_realm === "cn";
+    const next = !health.gamedata_db_ready ? tr("Reinstall game data · poe2 doctor", "请重装游戏数据 · poe2 doctor")
+      : !health.pob2_runtime_ready || !health.pob2_tree_matches_patch || health.pob2_commit_matches_pinned === false ?
+        "poe2 bootstrap pob2" + (cn ? " --cn" : "") + (health.pob2_commit || health.pob2_runtime_ready ? " --force" : "") : "";
+    status.classList.toggle("warn", !!next);
+    status.textContent = [
+      health.game_realm == null ? tr("Realm unset", "区服未选") : cn ? tr("CN", "国服") : tr("Global", "国际服"), tr("Base ", "基础 ") + health.patch,
+      tr("Patch notes ", "补丁 ") + (health.delta_patch ?? "—"),
+      "PoB2 " + (health.pob2_commit?.slice(0, 8) || "—"),
+      next ? tr("Setup required · ", "待配置 · ") + next : tr("Ready · no API key", "就绪 · 无需密钥")
+    ].join(" · ");
+  }
+  fetch("/api/health").then(response => response.json()).then(data => {
+    if (!data.ok) throw new Error(data.error);
+    health = data;
+    showHealth();
+  }).catch(() => { health = null; showHealth(); });
+  el("try-sample").onclick = () => {
+    if (el("wb-controls").disabled) return;
+    showMode(true);
+    el("wb-source").value = "example:amazon";
+    el("wb-source").dispatchEvent(new Event("change"));
+    el("wb-load").requestSubmit();
+  };
+  el("paste-build").onclick = () => {
+    if (el("wb-controls").disabled) return;
+    showMode(true);
+    el("wb-source").value = "pob_code";
+    el("wb-source").dispatchEvent(new Event("change"));
+    el("wb-code").focus();
+  };
+  const conditions = {
+    Str:["Strength","力量"], Dex:["Dexterity","敏捷"], Int:["Intelligence","智慧"],
+    FireResist:["Fire resistance","火焰抗性"], ColdResist:["Cold resistance","冰霜抗性"],
+    LightningResist:["Lightning resistance","闪电抗性"], ChaosResist:["Chaos resistance","混沌抗性"],
+    spirit:["Free Spirit","剩余精魂"], mana:["Available mana","可用魔力"],
+    leech:["Check life leech per second","检查每秒生命偷取"],
+    trigger:["Check trigger rate","检查触发频率"], flask:["No active flask","未启用药剂"],
+    affix:["No exact affix match","未匹配必需词缀"]
+  };
+  function number(value, delta=false) {
+    return value == null ? "—" : value.toLocaleString(undefined, {
+      maximumFractionDigits:2, signDisplay:delta ? "exceptZero" : "auto"
+    });
+  }
+  function showDiagnosis(state) {
+    const pane = el("wb-diagnosis");
+    pane.replaceChildren();
+    if (state.swap) {
+      append(pane, "strong", tr("Clipboard · ", "粘贴装备 · ") + state.swap.slots.join(" + ") +
+        tr(" · Your estimate ", " · 自填总价 ") + number(state.swap.cost_divine) + " Divine");
+    }
+    for (const group of state.diagnosis.sets) {
+      const prior = state.previous_diagnosis?.sets.find(s => s.weapon_set === group.weapon_set);
+      append(pane, "h3", tr("Weapon set ", "武器组 ") + (group.weapon_set ?? "—") + " · " +
+        (group.skill ?? tr("No selected skill", "未选技能")));
+      const metrics = append(pane, "div", "");
+      metrics.className = "wb-metrics";
+      for (const key of ["main_skill_dps","total_ehp"]) {
+        const before = prior?.[key], after = group[key];
+        const comparable = before != null && after != null &&
+          (key === "total_ehp" || prior.skill === group.skill);
+        const summary = prior ? number(before) + " → " + number(after) +
+          " (" + number(comparable ? after-before : null,true) + ")" : number(after);
+        append(metrics, "div", tr(...labels[key]) + "  " + summary);
+      }
+      if (prior && prior.skill !== group.skill)
+        append(pane, "small", tr("Skill changed. DPS cannot be compared.", "技能已切换，DPS 无法直接比较。"));
+      const list = append(pane, "ul", "");
+      for (const issue of group.findings) {
+        const unit = issue.kind.endsWith("Resist") ? "%" : "";
+        let text = tr(...conditions[issue.kind]);
+        if (issue.detail) text += " · " + issue.detail;
+        if (issue.target != null && issue.value != null)
+          text += " " + number(issue.value) + unit + " / " + number(issue.target) + unit +
+            tr(" · Need ", " · 需补 ") + number(issue.target - issue.value) + unit;
+        else if (["trigger","leech"].includes(issue.kind)) text += " · " + number(issue.value);
+        const row = append(list, "li", text);
+        append(row, "small", "  · " + issue.source);
+      }
+      if (!group.findings.length)
+        append(pane, "small", tr("No gaps in the checked conditions.", "已检查的条件未发现缺口。"));
+    }
+    const gear = append(pane, "button", tr("Test an item or combination", "试换单件或组合装备"));
+    gear.className = "btn btn-sm";
+    gear.type = "button";
+    gear.onclick = () => {
+      document.querySelector('[data-form="wb-gear"]').click();
+      el("wb-equip").focus();
+    };
+    const unknown = state.diagnosis.unmodeled;
+    if (unknown.length) {
+      const detail = append(pane, "details", "");
+      append(detail, "summary", tr("Unmodeled · verify in game", "待验证 · 请在游戏内核实") + " (" + unknown.length + ")");
+      const list = append(detail,"ul","");
+      for (const item of unknown) append(list,"li", item.source + " · " + item.detail);
+    }
+    append(pane,"small",tr("PoB2 uses your current configuration. Zero change cannot rule out an unmodeled effect.",
+      "按当前 PoB2 配置试算，零变化不能证明未建模效果无效。"));
+  }
   function showStats() {
     const state = current();
+    showDiagnosis(state);
     el("wb-undo").disabled = stack.length === 1;
     el("wb-undo").textContent = tr("Undo", "撤销") + " (" + (stack.length - 1) + ")";
     el("wb-skill").textContent = state.main_skill ?? tr("No main skill", "无主技能");
@@ -325,10 +487,12 @@ const setWorkbenchLanguage = (() => {
     el("wb-exported").hidden = el("wb-message").hidden = true;
     showStats();
     showPath(null);
-    const slot = el("wb-equip").value;
-    el("wb-equip").replaceChildren(...EQUIPMENT_SLOTS.map(name =>
-      new Option(name + (state.items[name] ? " · " + state.items[name] : ""), name)));
-    if (slot) el("wb-equip").value = slot;
+    for (const select of el("wb-gear").querySelectorAll("select")) {
+      const slot = select.value;
+      select.replaceChildren(...EQUIPMENT_SLOTS.map(name =>
+        new Option(name + (state.items[name] ? " · " + state.items[name] : ""), name)));
+      if (slot) select.value = slot;
+    }
     const gem = el("wb-gem");
     const previous = gem.value;
     gem.replaceChildren(...state.gems.map(g => new Option(g.name, g.name)));
@@ -341,6 +505,11 @@ const setWorkbenchLanguage = (() => {
     el("wb-no-supports").hidden = !!supports.length;
   }
   async function send(action, payload) {
+    if (action === "load") payload.requirements = {
+      affixes:el("wb-affixes").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean),
+      life_leech:el("wb-leech").checked, trigger:el("wb-trigger").checked, flask:el("wb-flask").checked
+    };
+    if (action === "edit") payload.requirements = current().requirements;
     const message = el("wb-message");
     el("wb-controls").disabled = true;
     message.hidden = false;
@@ -360,14 +529,18 @@ const setWorkbenchLanguage = (() => {
         stack.length = 0;
         el("wb-tree").reset();
         el("wb-gear").reset();
+        el("wb-extras").replaceChildren();
         el("wb-swap").reset();
       }
+      data.requirements = payload.requirements;
       stack.push(data);
       render();
+      el("wb-result").scrollIntoView({block:"start"});
     } catch (error) {
       message.hidden = false;
       message.className = "error-banner";
       message.textContent = error.message;
+      message.scrollIntoView({block:"nearest"});
     } finally {
       el("wb-controls").disabled = false;
     }
@@ -389,9 +562,33 @@ const setWorkbenchLanguage = (() => {
     send("path", {pob_code: current().pob_code, path_to: el("wb-node").value});
   };
   el("wb-toggle").onclick = () => edit({op: "toggle_passive", path_to: route.node_id});
+  el("wb-add").onclick = () => {
+    const extras = el("wb-extras");
+    const taken = new Set([...el("wb-gear").querySelectorAll("select")].map(s => s.value));
+    const next = EQUIPMENT_SLOTS.find(name => !taken.has(name));
+    if (!next || extras.childElementCount + 1 >= EQUIPMENT_SLOTS.length) return;
+    const row = append(extras, "div", "");
+    const select = el("wb-equip").cloneNode(true);
+    select.removeAttribute("id");
+    select.setAttribute("aria-label",tr("Additional slot","额外部位"));
+    select.value = next;
+    const textarea = el("wb-item").cloneNode(false);
+    textarea.removeAttribute("id");
+    textarea.value = "";
+    textarea.setAttribute("aria-label",tr("Additional item","额外装备"));
+    row.append(select, textarea);
+    const remove = append(row, "button", tr("Remove", "移除"));
+    remove.type = "button";
+    remove.className = "btn btn-sm";
+    remove.onclick = () => row.remove();
+    select.focus();
+  };
   el("wb-gear").onsubmit = event => {
     event.preventDefault();
-    edit({op:"equip", equip_slot: el("wb-equip").value, item_text: el("wb-item").value});
+    const items = [el("wb-gear"), ...el("wb-extras").children].map(row => ({
+      equip_slot:row.querySelector("select").value, item_text:row.querySelector("textarea").value
+    }));
+    edit({op:"swap", items, cost_divine:el("wb-cost").value ? el("wb-cost").valueAsNumber : null});
   };
   el("wb-gem").onchange = gemValues;
   el("wb-set").onsubmit = event => {
@@ -411,10 +608,11 @@ const setWorkbenchLanguage = (() => {
     box.select();
   };
   function translate() {
-    document.querySelectorAll("#studio-modes [data-zh], #workbench [data-zh]").forEach(node => {
+    document.querySelectorAll("#local-entry [data-zh], #studio-modes [data-zh], #workbench [data-zh]").forEach(node => {
       node.dataset.en ??= node.textContent;
       node.textContent = tr(node.dataset.en, node.dataset.zh);
     });
+    showHealth();
     if (stack.length) { showStats(); showPath(route); }
   }
   translate();

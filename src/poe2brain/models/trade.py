@@ -123,6 +123,7 @@ class PriceDistribution(Poe2Model):
     median_exalted: float | None = None
     p75_exalted: float | None = None
     securable_min_exalted: float | None = None
+    securable_p10_exalted: float | None = None
     securable_median_exalted: float | None = None
     securable_median_gold_fee: int | None = None
 

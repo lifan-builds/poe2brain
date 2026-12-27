@@ -935,6 +935,7 @@ def fetch_live_source_payloads(
     league: str,
     http_client: Poe2HttpClient,
     cached_get_fn: Callable[..., Any],
+    on_scout_items_cache_hit: Callable[[float], None],
     scout_url_fn: Callable[[str], str],
     get_exchange_overview_fn: Callable[..., dict[str, Any]],
     get_item_overview_fn: Callable[..., dict[str, Any]],
@@ -966,6 +967,7 @@ def fetch_live_source_payloads(
         raw_items = cached_get_fn(
             scout_url_fn(f"/poe2/Leagues/{enc_league}/Items"),
             force_refresh=force_refresh,
+            on_cache_hit=on_scout_items_cache_hit,
         )
         if isinstance(raw_items, list):
             scout_items = raw_items
@@ -1326,6 +1328,7 @@ def _build_league_snapshot(
     scout_items: Sequence[Mapping[str, Any]],
     ninja_payloads: Mapping[str, Mapping[str, Any]],
     ninja_item_payloads: Mapping[str, Mapping[str, Any]] | None = None,
+    scout_items_at: float | None = None,
 ) -> _LeagueSnapshot:
     ref_map: dict[str, float] = {"exalted": 1.0}
     for r in scout_refs:
@@ -1420,7 +1423,10 @@ def _build_league_snapshot(
         if cid == "exalted":
             raw_price = 1.0
         elif cid == "divine":
-            daily_change = daily_divine_change(row.get("PriceLogs") or (), fetched_at)
+            # Unrelated stale feeds must not shift the Scout history window.
+            daily_change = daily_divine_change(
+                row.get("PriceLogs") or (), fetched_at if scout_items_at is None else scout_items_at
+            )
 
         entries_by_id[cid] = _MergedMarketEntry(
             id=cid,
