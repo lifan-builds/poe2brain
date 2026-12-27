@@ -512,6 +512,7 @@ def deduplicate_listings_by_account(
 MIN_CONFIDENT_COMPARABLES = 5
 # Listings to look through for enough comparables with the same attributes.
 MAX_ATTRIBUTE_FETCH = 40
+PAGING_WARNING = "Could not read further offers"
 
 
 def summarize_price_check(
@@ -1108,11 +1109,14 @@ class Trade2Client:
 
         other_attributes = 0
         paging_warning: str | None = None
-        if allowed_attributes:
+        if allowed_attributes or (exclude_accounts and market_rows(raw_fetched)[1]):
             # Bases needing an attribute the priced item does not need sell to other builds. They
-            # can fill the cheapest results, so look further down the list when few are left.
+            # and the player's own listings can fill the cheapest results, so look further down
+            # the list when few are left.
             def fitting(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 nonlocal other_attributes
+                if not allowed_attributes:
+                    return entries
                 kept = [e for e in entries if not needs_other_attributes(e, allowed_attributes)]
                 other_attributes += len(entries) - len(kept)
                 return kept
@@ -1134,7 +1138,7 @@ class Trade2Client:
                     # Rate limit, network trouble or a browser check: price the offers found.
                     if isinstance(exc, BrowserVerificationRequired) and not sellers:
                         raise  # nothing to price: let the caller hand over to the browser
-                    paging_warning = f"Could not read further offers: {exc}"
+                    paging_warning = f"{PAGING_WARNING}: {exc}"
                     break
                 raw_fetched += fitting(page)
         # The player's own listings are shown apart and never count as market data.

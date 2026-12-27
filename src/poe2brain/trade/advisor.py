@@ -255,6 +255,7 @@ class TradeAdvisor:
                 return res
 
         from poe2brain.trade.price_plan import build_price_check_plan
+        from poe2brain.trade.trade2_client import PAGING_WARNING
 
         status = "securable" if securable_only else "available"
         plan = build_price_check_plan(
@@ -280,6 +281,7 @@ class TradeAdvisor:
         best_rank: tuple[int, int, int] = (-1, -1, 0)
         min_comparables = 3
         own_rows: dict[str, TradeListing] = {}
+        interrupted: list[str] = []
 
         for idx, step in enumerate(plan.steps):
             try:
@@ -303,6 +305,7 @@ class TradeAdvisor:
                 else max(res.distribution.count_deduplicated, res.distribution.count_securable)
             )
             own_rows.update((row.listing_id, row) for row in res.own_listings)
+            interrupted += [w for w in res.fixer_warnings if w.startswith(PAGING_WARNING)]
             # Once offers had to be left out, the search total says nothing about how many of the
             # unread ones are comparable: only the offers actually kept count.
             left_out = bool(res.own_listings or res.other_attribute_offers)
@@ -345,7 +348,7 @@ class TradeAdvisor:
             best_res.fixer_warnings.append(
                 f"Your own listing(s) ({asks}) were left out of the price."
             )
-        for warn in plan.extra_warnings:
+        for warn in (*interrupted, *plan.extra_warnings):
             if warn not in best_res.fixer_warnings:
                 best_res.fixer_warnings.append(warn)
         return best_res

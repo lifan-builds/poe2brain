@@ -466,6 +466,26 @@ def test_own_offers_on_the_first_page_do_not_stop_the_reading(
     assert [row.price_exalted for row in report.listings] == [16.0 + i for i in range(10)]
 
 
+def test_own_offers_are_read_past_without_attribute_matching(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rings have no attributes to match, but 15 own asks must not hide the market either."""
+    offers = [_raw_offer(i, 1.0 + i) for i in range(40)]
+    for offer in offers[:15]:
+        offer["listing"]["account"] = {"name": "PlayerOne#4242"}
+    query = {"query": {"status": {"option": "securable"}}}
+    client, asked = _client_with_offers(monkeypatch, [offers, offers[15:]])
+    report = client.price_check(
+        query, league="Standard", limit=15, exclude_accounts=["PlayerOne#4242"]
+    )
+    assert asked == [15, 10]
+    assert len(report.listings) == 10 and len(report.own_listings) == 15
+    asked.clear()
+    # Nothing of the player's own on the first page: no extra request.
+    client.price_check(query, league="Standard", limit=15, exclude_accounts=["PlayerOne#4242"])
+    assert asked == [15]
+
+
 def test_many_offers_of_one_seller_do_not_stop_the_reading(monkeypatch: pytest.MonkeyPatch) -> None:
     offers = [_raw_offer(i, 1.0 + i, int=40) for i in range(35)]
     for offer in offers[:15]:
@@ -616,3 +636,30 @@ def test_triage_table_marks_an_uncertain_price(monkeypatch: pytest.MonkeyPatch) 
     shown = CliRunner(env={"COLUMNS": "200"}).invoke(app, ["trade", "triage", "--text", HELMET])
     assert shown.exit_code == 0, shown.output
     assert "12.0 (uncertain)" in shown.output
+
+
+def test_interrupted_reading_is_reported_when_another_search_wins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import httpx
+
+    exact = [_raw_offer(i, 50.0 + i, int=40) for i in range(2)]
+    # The relaxed search finds one fitting offer, then its second page fails.
+    relaxed = [_raw_offer(100 + i, 1.0 + i, dex=27, int=27) for i in range(14)]
+    relaxed += [_raw_offer(200 + i, 60.0 + i, int=40) for i in range(20)]
+    client, _ = _client_with_offers(monkeypatch, [exact, relaxed, relaxed, relaxed])
+    fetch = client.fetch
+
+    def _fetch(ids: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        if "max_items" not in kwargs:
+            raise httpx.ConnectError("network down")
+        return fetch(ids, **kwargs)
+
+    monkeypatch.setattr(client, "fetch", _fetch)
+    from poe2brain.trade.advisor import TradeAdvisor
+
+    advisor = TradeAdvisor()
+    monkeypatch.setattr(advisor, "_get_trade2", lambda: client)
+    res = advisor.price_check_item(INT_HELMET)
+    assert res.relaxation_steps == 0 and res.price_range_low_exalted >= 50
+    assert sum("Could not read further offers" in w for w in res.fixer_warnings) == 1
