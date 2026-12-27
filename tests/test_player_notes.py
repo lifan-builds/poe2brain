@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -105,7 +106,7 @@ def test_the_newest_backup_survives_a_clock_set_back(folder: Path) -> None:
         assert _backups(folder, "notes")[-1] == folder / written["backup"]
         assert len(_backups(folder, "notes")) == notes.MAX_BACKUPS_PER_FILE
     # A made-up name that is no date, or the last possible one, must not stop a save.
-    for stamp in ("99999999-999999-999999", "99991231-235959-999999"):
+    for stamp in ("99991231-235959-999999", "99999999-999999-999999"):
         (folder / ".backups" / f"notes-{stamp}.md").write_text("odd")
         written = poe2_notes(action="write", file="notes.md", content=stamp, mode="replace")
         assert (folder / written["backup"]).is_file()
@@ -181,6 +182,70 @@ def test_a_failed_write_keeps_the_old_file(folder: Path, monkeypatch: pytest.Mon
     assert not list(folder.glob("*.tmp")) and not list(folder.glob(".*.tmp"))
 
 
+def test_a_file_being_swapped_is_not_taken_for_missing(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows can say "not found" for a moment while another client saves the file."""
+    poe2_notes(action="write", character="Witch", content="x", fields={"trade_account": "Me#1"})
+    poe2_notes(action="write", character="Monk", content="x")
+    monkeypatch.setattr(notes.time, "sleep", lambda _seconds: None)
+    real_read, real_is_file, seen = notes._read_bytes, Path.is_file, set()
+
+    def first_time(what: str, path: Path) -> bool:
+        new = path.suffix == ".md" and (what, path) not in seen
+        seen.add((what, path))
+        return new
+
+    def read(path: Path) -> bytes:
+        if first_time("read", path):
+            raise FileNotFoundError("[WinError 2]")
+        return real_read(path)
+
+    monkeypatch.setattr(notes, "_read_bytes", read)
+    monkeypatch.setattr(
+        Path, "is_file", lambda self: not first_time("is_file", self) and real_is_file(self)
+    )
+    assert [c["name"] for c in poe2_notes()["characters"]] == ["Monk", "Witch"]
+    seen.clear()
+    assert "text" in poe2_notes(character="Witch")["characters"][0]
+    seen.clear()
+    assert notes.trade_accounts() == ["Me#1"]
+    # Found in the list, but gone for a moment right after it.
+    calls = iter([True, True, False])
+    witch = folder / "characters" / "Witch.md"
+    monkeypatch.setattr(
+        Path, "is_file", lambda self: next(calls, True) if self == witch else real_is_file(self)
+    )
+    assert "missing_character" not in poe2_notes(character="Witch")
+
+
+def test_a_lock_held_for_long_is_explained(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    poe2_notes()
+
+    def busy(*_args: object) -> None:
+        raise OSError(36, "Resource deadlock avoided")
+
+    monkeypatch.setitem(sys.modules, "fcntl", None)
+    fake = SimpleNamespace(LK_LOCK=1, locking=busy)
+    monkeypatch.setitem(sys.modules, "msvcrt", fake)
+    failed = poe2_notes(action="write", file="notes.md", content="x")
+    assert "Another AI client is saving" in str(failed["error"])
+
+
+def test_text_is_on_the_disk_before_a_file_gets_its_name(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    poe2_notes()
+    steps: list[str] = []
+    real_sync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(notes.os, "fsync", lambda fd: (steps.append("disk"), real_sync(fd))[1])
+    monkeypatch.setattr(
+        notes.os, "replace", lambda a, b: (steps.append("name"), real_replace(a, b))[1]
+    )
+    assert "backup" in poe2_notes(action="write", file="notes.md", content="x", mode="replace")
+    assert steps == ["disk", "name", "disk", "name"]
+
+
 @pytest.mark.parametrize("step", ["read", "replace"])
 def test_a_file_held_by_another_program(
     folder: Path, monkeypatch: pytest.MonkeyPatch, step: str
@@ -201,10 +266,27 @@ def test_a_file_held_by_another_program(
     monkeypatch.setattr(where, name, held)
     assert poe2_notes(action="write", file="notes.md", content="Saved.")["ok"]
     failed = poe2_notes(action="write", file="notes.md", content="Lost.")
-    monkeypatch.undo()
     assert "open in another program" in str(failed["error"])
+    monkeypatch.undo()
     text = (folder / "notes.md").read_text(encoding="utf-8")
     assert "Important." in text and "Saved." in text and "Lost." not in text
+
+
+def test_a_new_backup_held_by_a_scanner_is_waited_for(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    poe2_notes(action="write", file="notes.md", content="Old.", mode="replace")
+    real_replace, refusals = os.replace, iter([True, True, True])
+
+    def held(tmp: str, path: Path) -> None:
+        if path.parent.name == ".backups" and next(refusals, False):
+            raise PermissionError("[WinError 32]")
+        real_replace(tmp, path)
+
+    monkeypatch.setattr(notes.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(notes.os, "replace", held)
+    saved = poe2_notes(action="write", file="notes.md", content="New.", mode="replace")
+    assert (folder / saved["backup"]).read_text(encoding="utf-8") == "Old.\n"
 
 
 def test_two_clients_writing_at_once_lose_nothing(folder: Path) -> None:
@@ -381,7 +463,11 @@ def _link(link: Path, target: Path) -> None:
     try:
         link.symlink_to(target, target_is_directory=target.is_dir())
     except OSError:
-        pytest.skip("this user may not create links")
+        if sys.platform != "win32" or not target.is_dir():
+            pytest.skip("this user may not create links")
+        import _winapi  # a junction needs no special rights
+
+        _winapi.CreateJunction(str(target), str(link))
 
 
 @pytest.mark.parametrize("name", ["notes.md", "characters", ".backups"])

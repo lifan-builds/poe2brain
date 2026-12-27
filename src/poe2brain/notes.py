@@ -109,9 +109,19 @@ def notes_dir() -> Path:
     return _documents_dir() / NOTES_DIR_NAME
 
 
+def _briefly(check: Callable[[], bool]) -> bool:
+    """Windows: a file being swapped can look missing or elsewhere. Ask again before a no."""
+    for wait in (0.05, 0.15):
+        with suppress(PermissionError):
+            if check():
+                return True
+        time.sleep(wait)
+    return check()
+
+
 def _real(path: Path) -> Path:
-    """`resolve()` without the `\\\\?\\` prefix Windows leaves on when another program swaps the
-    file at that very moment."""
+    """`resolve()`, for comparing only: without the `\\\\?\\` prefix Windows leaves on when another
+    program swaps the file at that very moment."""
     text = str(path.resolve())
     if text.startswith("\\\\?\\UNC\\"):
         return Path("\\\\" + text[8:])
@@ -119,7 +129,7 @@ def _real(path: Path) -> Path:
 
 
 def _is_inside(root: Path, path: Path) -> bool:
-    return _real(path).is_relative_to(_real(root))
+    return _briefly(lambda: _real(path).is_relative_to(_real(root)))
 
 
 def _check_inside(root: Path, path: Path) -> None:
@@ -153,7 +163,12 @@ def _write_lock(root: Path) -> Iterator[None]:
             import msvcrt
 
             lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)  # gives up after ten seconds
+            except OSError as exc:
+                raise TimeoutError(
+                    "Another AI client is saving notes right now; nothing was changed. Try again."
+                ) from exc
         else:
             fcntl.flock(lock, fcntl.LOCK_EX)
         yield
@@ -164,7 +179,7 @@ def _patiently[T](action: Callable[[], T], name: str) -> T:
     for wait in (0.1, 0.3, 0.6):
         try:
             return action()
-        except PermissionError:
+        except (PermissionError, FileNotFoundError):  # missing: just being swapped
             time.sleep(wait)
     try:
         return action()
@@ -187,9 +202,17 @@ def _copy_access(source: Path, tmp: str) -> None:
     os.chmod(tmp, mode)
 
 
+def _fill(fd: int, data: bytes) -> None:
+    """Write a temporary file down to the disk, so a power cut after the swap loses nothing."""
+    with os.fdopen(fd, "wb") as file:
+        file.write(data)
+        file.flush()
+        os.fsync(file.fileno())
+
+
 def _replace_file(path: Path, data: bytes, read_before: bytes) -> None:
     """Swap in the whole new file at once, so a failed write leaves the old one intact."""
-    path = _real(path)
+    path = Path(os.path.realpath(path))
 
     def swap() -> None:
         # An editor does not take our lock. Text saved there since we read the file must survive.
@@ -202,8 +225,7 @@ def _replace_file(path: Path, data: bytes, read_before: bytes) -> None:
 
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")
     try:
-        with os.fdopen(fd, "wb") as file:
-            file.write(data)
+        _fill(fd, data)
         if path.exists():
             _copy_access(path, tmp)  # a new file stays private to its owner
         _patiently(swap, path.name)
@@ -283,7 +305,8 @@ def _read(path: Path) -> str:
 
 
 def _character_files(root: Path) -> list[Path]:
-    files = (p for p in (root / CHARACTERS_DIR).glob("*.md") if p.is_file() and _is_inside(root, p))
+    found = [p for p in (root / CHARACTERS_DIR).glob("*.md") if not p.is_dir()]
+    files = (p for p in found if _briefly(p.is_file) and _is_inside(root, p))
     return sorted(files, key=lambda p: p.stem.lower())
 
 
@@ -330,7 +353,7 @@ def read_notes(character: str | None = None, *, folder: Path | None = None) -> d
     if character:
         wanted = _character_path(root, character)
         _check_inside(root, wanted)
-        paths = [wanted] if wanted.is_file() else []
+        paths = [wanted] if _briefly(wanted.is_file) else []
         missing = None if paths else wanted.stem
     characters = []
     for path in paths:
@@ -350,7 +373,7 @@ def read_notes(character: str | None = None, *, folder: Path | None = None) -> d
         "characters": characters,
     }
     shown = [root / name for name in _TEMPLATES] + (paths if len(paths) == 1 else [])
-    cut = [p.name for p in shown if p.stat().st_size > MAX_FILE_BYTES]
+    cut = [p.name for p in shown if _patiently(p.stat, p.name).st_size > MAX_FILE_BYTES]
     if cut:
         result["truncated"] = cut
     if missing:
@@ -372,8 +395,7 @@ def _back_up(root: Path, target: Path, data: bytes) -> Path:
     # Private from the first byte, and under its final name only when it is complete.
     fd, tmp = tempfile.mkstemp(dir=backup.parent, prefix=".", suffix=".tmp")
     try:
-        with os.fdopen(fd, "wb") as file:
-            file.write(data)
+        _fill(fd, data)
         _copy_access(target, tmp)
         _patiently(partial(os.replace, tmp, backup), target.name)
     except BaseException:
@@ -498,7 +520,8 @@ def _existing_characters(folder: Path | None = None) -> list[tuple[str, dict[str
     with suppress(OSError, RuntimeError):
         for path in _character_files(folder or notes_dir()):
             with suppress(OSError):
-                out.append((path.stem, character_fields(_read(path))))
+                text = _patiently(partial(_read, path), path.name)
+                out.append((path.stem, character_fields(text)))
     return out
 
 
