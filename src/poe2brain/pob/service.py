@@ -773,12 +773,21 @@ class BuildService:
         slot: str = "main",
         *,
         include_item_raw: bool = False,
+        diagnose: bool = False,
     ) -> dict[str, Any]:
         self._sync_bridge_patch_overlay(slot=slot)
-        raw = self.bridge.call(
-            "get_build_summary",
-            {"slot": slot, "includeItemRaw": include_item_raw},
-        )
+        params = {"slot": slot, "includeItemRaw": include_item_raw}
+        if diagnose:
+            params.update(includeWeaponSwap=True, includeItemRaw=True, diagnose=True)
+        raw = self.bridge.call("get_build_summary", params)
+        if diagnose and (
+            "unparsedModifiers" not in raw
+            or any("validForSlot" not in item for item in raw["items"])
+        ):
+            raise Pob2BridgeError(
+                "This PoB2 daemon needs an update. Save open builds and restart the daemon "
+                "connected to this studio (POE2BRAIN_POB_SOCKET if set), then reopen the studio."
+            )
         typed_stats = _to_build_stats(
             raw.get("stats") or {},
             character=raw.get("character"),
@@ -797,6 +806,11 @@ class BuildService:
             "character": raw.get("character") or {},
             "stats": typed_stats,
             "raw_pob_stats": raw.get("stats") or {},
+            **(
+                {"weapon_swap": raw.get("weaponSwap") or {}, "unparsed": raw["unparsedModifiers"]}
+                if diagnose
+                else {}
+            ),
             "skills": raw.get("skills") or {},
             "tree": raw.get("tree") or {},
             "items": raw.get("items") or [],

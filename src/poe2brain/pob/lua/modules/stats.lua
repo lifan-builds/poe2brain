@@ -146,7 +146,7 @@ return function(ctx)
 		return ws2Populated, ws2TreeConfigured
 	end
 
-	local function extractStatsTable(out, extraFields, env)
+	local function extractStatsTable(out, extraFields, env, diagnose)
 		local build = ctx.build
 		if not out then
 			env = build and build.calcsTab and build.calcsTab.mainEnv
@@ -270,6 +270,22 @@ return function(ctx)
 				elseif type(v) == "boolean" or type(v) == "string" then
 					res[k] = v
 				end
+			end
+		end
+		if diagnose then
+			-- The regular bridge includes zero placeholders. Only compare actual outputs.
+			local trigger = env.player.mainSkill and env.player.mainSkill.triggeredBy
+			res.TriggeredBy = trigger and trigger.grantedEffect and trigger.grantedEffect.name or nil
+			res.SkillTriggerRate = safeNum(out.SkillTriggerRate, dkjson.null)
+			res.LifeLeechRateTotal = safeNum(out.LifeLeechRateTotal, dkjson.null)
+			res.MissingChaosResist = out.MissingChaosResist
+			for _, k in ipairs({"TotalEHP", "Life", "EnergyShield", "FireResist", "ColdResist",
+				"LightningResist", "ChaosResist", "Str", "Dex", "Int", "ManaUnreserved", "ManaCost"}) do
+				res[k] = safeNum(out[k], dkjson.null)
+			end
+			res.PlayerSkillDPS = safeNum(out[actorDpsStat(out)], dkjson.null)
+			if out.Minion and safeNum(out.Minion.FullDPS, 0) <= 0 then
+				res.MinionSkillDPS = safeNum(out.Minion[actorDpsStat(out.Minion)], dkjson.null)
 			end
 		end
 		return res
@@ -407,7 +423,7 @@ return function(ctx)
 		}
 	end
 
-	local function extractItemsInfo(includeRaw)
+	local function extractItemsInfo(includeRaw, diagnose)
 		local build = ctx.build
 		local equipped = {}
 		for _, slotCtrl in ipairs(build.itemsTab.orderedSlots or {}) do
@@ -440,6 +456,9 @@ return function(ctx)
 				if slotName == "Helmet" and item.armourData then
 					entry.armour = item:GetArmourDataValue("Armour", build.characterLevel)
 					entry.evasion = item:GetArmourDataValue("Evasion", build.characterLevel)
+				end
+				if diagnose then
+					entry.validForSlot = not not build.itemsTab:IsItemValidForSlot(item, slotName)
 				end
 				if includeRaw then
 					entry.raw = item:BuildRaw()
@@ -1016,7 +1035,7 @@ return function(ctx)
 		return lines
 	end
 
-	local function calculatorStats(env)
+	local function calculatorStats(env, diagnose)
 		local out = (env and env.player and env.player.output) or {}
 		out.EnergyShieldProtectsMana = (env and env.modDB and type(env.modDB.Flag) == "function")
 			and env.modDB:Flag(nil, "EnergyShieldProtectsMana")
@@ -1028,16 +1047,16 @@ return function(ctx)
 				out.ManaCostWarning = true
 			end
 		end
-		return extractStatsTable(out, nil, env)
+		return extractStatsTable(out, nil, env, diagnose)
 	end
 
-	local function evalCalculatorBuildStats()
+	local function evalCalculatorBuildStats(diagnose)
 		checkParentAlive()
 		local build = ctx.build
-		return calculatorStats(build.calcsTab.calcs.buildOutput(build, "CALCULATOR"))
+		return calculatorStats(build.calcsTab.calcs.buildOutput(build, "CALCULATOR"), diagnose)
 	end
 
-	local function computeWeaponSwapInfo(curStats)
+	local function computeWeaponSwapInfo(curStats, diagnose)
 		local curBuild = ctx.build
 		local activeItemSet = curBuild and curBuild.itemsTab and curBuild.itemsTab.activeItemSet
 		if not activeItemSet or not curStats or not curStats.CalculatedWeaponSet then
@@ -1078,6 +1097,7 @@ return function(ctx)
 		local origWeaponSet = ctx.getActiveWeaponSet(curBuild)
 		local altBySet = {}
 		local alternateSets = {}
+		local unavailableSets = {}
 		for candSet = 1, wsCount do
 			if candSet ~= activeWs then
 				local okSwap, candStats = pcall(function()
@@ -1085,9 +1105,11 @@ return function(ctx)
 					if curBuild.itemsTab.BuildModList then
 						curBuild.itemsTab:BuildModList()
 					end
-					return evalCalculatorBuildStats()
+					return evalCalculatorBuildStats(diagnose)
 				end)
-				if okSwap and type(candStats) == "table" then
+				if diagnose and (not okSwap or not candStats or candStats.CalculatedWeaponSet ~= candSet) then
+					unavailableSets[#unavailableSets + 1] = candSet
+				elseif okSwap and type(candStats) == "table" then
 					altBySet[candSet] = candStats
 					if candStats.CalculatedWeaponSet ~= activeWs then
 						alternateSets[#alternateSets + 1] = {
@@ -1124,15 +1146,17 @@ return function(ctx)
 				ws2TreeConfigured = ws2Tree,
 				alternateStats = primaryAltStats.CalculatedWeaponSet ~= activeWs and primaryAltStats or nil,
 				alternateSets = alternateSets,
+				unavailableSets = diagnose and unavailableSets or nil,
 			}
 		end
+		if #unavailableSets > 0 then return {unavailableSets = unavailableSets} end
 		return nil
 	end
 
 	methods.get_build_summary = function(params)
 		local slotName = ctx.normalizeSlotName(params, "slot")
 		local entry = ctx.ensureSlot(slotName, false)
-		local statsOut = extractStatsTable(nil, params and params.fields)
+		local statsOut = extractStatsTable(nil, params and params.fields, nil, params and params.diagnose)
 		local output = ctx.build.calcsTab.mainEnv.player.output
 		statsOut.MissingChaosResist = output.MissingChaosResist
 		local actor = statsOut.EffectiveDPSSource == "minion" and output.Minion or output
@@ -1153,7 +1177,7 @@ return function(ctx)
 			stats = statsOut,
 			skills = ctx.extractSkillsInfo(),
 			tree = extractTreeInfo(),
-			items = extractItemsInfo(params and params.includeItemRaw == true),
+			items = extractItemsInfo(params and params.includeItemRaw == true, params and params.diagnose),
 			config = extractConfigInfo(),
 		}
 		if params and params.includeLockedNodes then
@@ -1163,8 +1187,11 @@ return function(ctx)
 			end
 			out.tree.lockedNodeIds = locked
 		end
+		if params and params.diagnose then
+			out.unparsedModifiers = unparsedBuildModifiers(out.config.unparsedCustomMods)
+		end
 		if params and params.includeWeaponSwap == true then
-			out.weaponSwap = computeWeaponSwapInfo(statsOut)
+			out.weaponSwap = computeWeaponSwapInfo(statsOut, params.diagnose)
 		end
 		return out
 	end
