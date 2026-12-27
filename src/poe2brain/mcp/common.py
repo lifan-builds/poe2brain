@@ -242,17 +242,17 @@ def get_mcp_server(profile: str | None = None) -> Any:
     from mcp.server.fastmcp import FastMCP
 
     names = list(TOOL_MODULES) if prof == "full" else sorted(CORE_MCP_TOOL_NAMES)
-    routing = ""
+    routing = overview = ""
     if prof == "core":
-        # Name every module tool so models know what exists before opening poe2_module.
-        overview = " | ".join(
-            f"{module}: {summary} Tools: {', '.join(MODULE_TOOLS[module])}."
-            for module, summary in SUMMARIES.items()
-        )
         routing = (
             "For unlisted tools use poe2_module(action='list'), then describe and call "
             "with the module, exact tool name and args. poe2_init is in knowledge. "
-            f"Modules: {overview} "
+        )
+        # Name every module tool so models know what exists before opening poe2_module.
+        # Last, because some clients cut long instructions.
+        overview = " Modules: " + " | ".join(
+            f"{module}: {summary} Tools: {', '.join(MODULE_TOOLS[module])}."
+            for module, summary in SUMMARIES.items()
         )
     server = FastMCP(
         "poe2brain",
@@ -270,6 +270,7 @@ def get_mcp_server(profile: str | None = None) -> Any:
             "For ru, ko and ja use `names_i18n` for entity names. Prose stays English. "
             "On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES "
             "before recommending pure damage."
+            f"{overview}"
         ),
         website_url=REPO_URL,
     )

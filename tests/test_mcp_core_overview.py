@@ -26,7 +26,9 @@ def test_full_profile_has_no_overview() -> None:
     assert "Modules:" not in (common.get_mcp_server("full").instructions or "")
 
 
-def test_overview_stays_small() -> None:
+def test_a_client_that_cuts_the_text_only_loses_the_list() -> None:
     core = common.get_mcp_server("core").instructions or ""
-    full = common.get_mcp_server("full").instructions or ""
-    assert len(core.encode("utf-8")) - len(full.encode("utf-8")) <= 2_500
+    rules, overview = core.split(" Modules: ")
+    assert len(rules) < 2_048 and len(core) < 4_096
+    assert "_runtime_notices" in rules and "75% elemental resists" in rules
+    assert overview.startswith("knowledge: ")
