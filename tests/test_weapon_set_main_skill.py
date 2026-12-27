@@ -179,17 +179,25 @@ def test_a_second_weapon_still_grants_the_main_skill(svc: BuildService, weapon_s
     assert diff.item_fit and diff.item_fit["verdict"] == "downgrade"
 
 
-def test_two_hander_takes_the_off_hand_skill_away(svc: BuildService) -> None:
+@pytest.mark.parametrize(
+    "main_from,both", [("Weapon 2", False), ("Weapon 2", True), ("Weapon 1", True)]
+)
+def test_two_hander_takes_the_off_hand_skill_away(
+    svc: BuildService, main_from: str, both: bool
+) -> None:
+    grant = "Implicits: 1\nGrants Skill: Level 5 Chaos Bolt"
+    main_hand = WAND.replace("Implicits: 0", grant) if both else WAND
     svc.create_character("Witch", level=88, slot="focus", name="Off-hand")
     svc.set_gem_links(["Spark"], slot="focus", set_main=False, include_in_full_dps=False)
-    svc.equip_item(WAND, target_slot="Weapon 1", slot="focus")
+    svc.equip_item(main_hand, target_slot="Weapon 1", slot="focus")
     svc.equip_item(FOCUS, target_slot="Weapon 2", slot="focus")
     xml = svc.export_build("focus", fmt="xml")
-    svc.load_build(xml, slot="focus", skill_group=_group(svc, "focus", "Chaos Bolt", "Weapon 2"))
+    svc.load_build(xml, slot="focus", skill_group=_group(svc, "focus", "Chaos Bolt", main_from))
     before = svc.export_build("focus", fmt="xml")
-    assert svc.diff_item(STAFF, target_slot="Weapon 1", slot="focus").loses_main_skill
-    other_wand = svc.diff_item(WAND, target_slot="Weapon 1", slot="focus")
-    assert not other_wand.loses_main_skill
+    staff = svc.diff_item(STAFF, target_slot="Weapon 1", slot="focus")
+    assert staff.loses_main_skill and staff.full_dps_after == 0
+    # Another one-hander leaves the off-hand and its skill in place.
+    assert not svc.diff_item(WAND, target_slot="Weapon 1", slot="focus").loses_main_skill
     assert svc.export_build("focus", fmt="xml") == before
 
 

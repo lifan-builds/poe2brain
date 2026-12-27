@@ -1059,17 +1059,14 @@ return function(ctx)
 	-- Name of the group's skill if it goes away with the replaced item, and whether the character
 	-- has no other source of it. A granted group does not survive without its grant.
 	function ctx.skillLostWithItem(build, groupIndex, slotName, previous, item)
-		local groups = build.skillsTab.socketGroupList
+		local tab, groups = build.itemsTab, build.skillsTab.socketGroupList
 		local group = groups[groupIndex]
-		if not (group and group.slot) then return nil end
-		if group.slot == slotName:gsub("^Weapon 1", "Weapon 2") and group.slot ~= slotName then
-			local tab = build.itemsTab
-			previous = tab.items[tab.slots[group.slot].selItemId]
-			if previous and not displacesOffhand(tab, slotName, item, previous, group.slot) then return nil end
-		elseif group.slot ~= slotName then
-			return nil
-		end
-		if not previous or group.source ~= previous.modSource then return nil end
+		local gone = {}
+		if previous then gone[previous.modSource] = true end
+		local offhandSlot = slotName:gsub("^Weapon 1", "Weapon 2")
+		local offhand = offhandSlot ~= slotName and tab.items[tab.slots[offhandSlot].selItemId]
+		if offhand and displacesOffhand(tab, slotName, item, offhand, offhandSlot) then gone[offhand.modSource] = true end
+		if not (group and gone[group.source] and (group.slot == slotName or group.slot == offhandSlot)) then return nil end
 		for _, grant in ipairs(item.grantedSkills) do
 			if grant.skillId == group.gemList[1].skillId then return nil end
 		end
@@ -1077,7 +1074,7 @@ return function(ctx)
 		local flag = "set" .. (ctx.slotWeaponSetNumber(slotName) or build.calcsTab.mainEnv.weaponSet)
 		local last = true
 		for _, other in ipairs(groups) do
-			if other.source ~= group.source and other.enabled then
+			if not gone[other.source] and other.enabled then
 				for _, otherGem in ipairs(other.gemList) do
 					if otherGem.skillId == gem.skillId and otherGem.enabled then
 						if other[flag] ~= false then return nil end
