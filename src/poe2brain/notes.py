@@ -182,9 +182,7 @@ def _replace_file(path: Path, data: bytes, read_before: bytes) -> None:
         with os.fdopen(fd, "wb") as file:
             file.write(data)
         if path.exists():
-            os.chmod(tmp, path.stat().st_mode & 0o777)
-        else:
-            os.chmod(tmp, 0o644)
+            os.chmod(tmp, path.stat().st_mode & 0o777)  # a new file stays private to its owner
         _patiently(swap, path.name)
     except BaseException:
         with suppress(OSError):
@@ -345,6 +343,7 @@ def _back_up(root: Path, target: Path, data: bytes) -> Path:
     backup = root / BACKUP_DIR / f"{stem}-{stamp}.md"
     try:
         backup.write_bytes(data)
+        os.chmod(backup, target.stat().st_mode & 0o777)  # as private as the file itself
     except BaseException:
         with suppress(OSError):
             backup.unlink(missing_ok=True)

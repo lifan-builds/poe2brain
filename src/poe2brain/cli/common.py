@@ -317,7 +317,7 @@ def _run_cli(
             _emit_json(out_payload, full=full_output)
         else:
             render_fn(result)
-            if eff_lang in NAME_LANGUAGES and isinstance(result, dict):
+            if localize and eff_lang in NAME_LANGUAGES and isinstance(result, dict):
                 typer.echo(NAME_LANGUAGE_NOTICE)
             if not suppress_update_notice and sys.stderr.isatty():
                 if bg_update_thread is not None:

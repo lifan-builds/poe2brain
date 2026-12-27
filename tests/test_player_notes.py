@@ -445,8 +445,10 @@ def test_a_save_does_not_need_the_game_database(
     monkeypatch.setenv("POE2BRAIN_LANG", "ko")
     monkeypatch.setattr(resolver, "localize_report", broken)
     assert poe2_notes(action="write", file="notes.md", content="hello")["ok"]
-    for args in (["notes", "show"], ["notes", "path", "--json"]):
-        assert CliRunner().invoke(app, args).exit_code == 0
+    for args in (["notes", "path"], ["notes", "path", "--json"]):
+        shown = CliRunner().invoke(app, args)
+        assert shown.exit_code == 0
+        assert len(shown.output.splitlines()) == 1, "no notice about translated names"
 
 
 def test_the_command_line_says_when_a_file_is_cut(folder: Path) -> None:
@@ -522,3 +524,17 @@ def test_trouble_with_backups_keeps_saves_and_reports_right(
     assert "error" in poe2_notes(action="write", file="notes.md", content="x", mode="replace")
     assert _backups(folder, "notes") == before
     assert (folder / "notes.md").read_text(encoding="utf-8") == "new\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_new_files_and_backups_are_private_to_the_player(folder: Path) -> None:
+    poe2_notes(action="write", character="A", content="x")
+    poe2_notes(action="write", file="notes.md", content="new", mode="replace")
+    files = [p for p in folder.rglob("*.md")]
+    assert len(files) == 4
+    assert {p.stat().st_mode & 0o777 for p in files} == {0o600}
+    # The player's own choice for an existing file is kept, also for its backups.
+    (folder / "notes.md").chmod(0o640)
+    saved = poe2_notes(action="write", file="notes.md", content="other", mode="replace")
+    assert (folder / "notes.md").stat().st_mode & 0o777 == 0o640
+    assert (folder / saved["backup"]).stat().st_mode & 0o777 == 0o640
