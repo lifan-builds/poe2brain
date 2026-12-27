@@ -20,7 +20,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal
@@ -31,6 +31,8 @@ CHARACTERS_DIR = "characters"
 BACKUP_DIR = ".backups"
 MAX_FILE_BYTES = 64_000
 MAX_BACKUPS_PER_FILE = 20
+_STAMP = "%Y%m%d-%H%M%S-%f"  # the end of a backup's name
+_STAMP_EXAMPLE = "20260101-000000-000000"
 
 # Labelled lines at the top of a character file, in template order.
 CHARACTER_FIELDS: dict[str, str] = {
@@ -107,8 +109,17 @@ def notes_dir() -> Path:
     return _documents_dir() / NOTES_DIR_NAME
 
 
+def _real(path: Path) -> Path:
+    """`resolve()` without the `\\\\?\\` prefix Windows leaves on when another program swaps the
+    file at that very moment."""
+    text = str(path.resolve())
+    if text.startswith("\\\\?\\UNC\\"):
+        return Path("\\\\" + text[8:])
+    return Path(text.removeprefix("\\\\?\\"))
+
+
 def _is_inside(root: Path, path: Path) -> bool:
-    return path.resolve().is_relative_to(root.resolve())
+    return _real(path).is_relative_to(_real(root))
 
 
 def _check_inside(root: Path, path: Path) -> None:
@@ -164,9 +175,21 @@ def _patiently[T](action: Callable[[], T], name: str) -> T:
         ) from exc
 
 
+def _copy_access(source: Path, tmp: str) -> None:
+    """Give a private temporary file the permissions of `source`, for the same group only."""
+    info = source.stat()
+    mode = info.st_mode & 0o777
+    if os.stat(tmp).st_gid != info.st_gid:
+        try:
+            os.chown(tmp, -1, info.st_gid)
+        except OSError:
+            mode &= 0o707  # another group must not read what was shared with the old one
+    os.chmod(tmp, mode)
+
+
 def _replace_file(path: Path, data: bytes, read_before: bytes) -> None:
     """Swap in the whole new file at once, so a failed write leaves the old one intact."""
-    path = path.resolve()
+    path = _real(path)
 
     def swap() -> None:
         # An editor does not take our lock. Text saved there since we read the file must survive.
@@ -182,7 +205,7 @@ def _replace_file(path: Path, data: bytes, read_before: bytes) -> None:
         with os.fdopen(fd, "wb") as file:
             file.write(data)
         if path.exists():
-            os.chmod(tmp, path.stat().st_mode & 0o777)  # a new file stays private to its owner
+            _copy_access(path, tmp)  # a new file stays private to its owner
         _patiently(swap, path.name)
     except BaseException:
         with suppress(OSError):
@@ -339,15 +362,20 @@ def read_notes(character: str | None = None, *, folder: Path | None = None) -> d
 def _back_up(root: Path, target: Path, data: bytes) -> Path:
     in_root = target.parent == root
     stem = target.stem if in_root else f"{target.parent.name}-{target.stem}"
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    backup = root / BACKUP_DIR / f"{stem}-{stamp}.md"
+    stamp = datetime.now()
+    # The clock may have been set back: the newest version still sorts last.
+    with suppress(OSError, ValueError, OverflowError):
+        for last in _backups(root / BACKUP_DIR, stem)[-1:]:
+            taken = datetime.strptime(last.stem[-len(_STAMP_EXAMPLE) :], _STAMP)
+            stamp = max(stamp, taken + timedelta(microseconds=1))
+    backup = root / BACKUP_DIR / f"{stem}-{stamp.strftime(_STAMP)}.md"
     # Private from the first byte, and under its final name only when it is complete.
     fd, tmp = tempfile.mkstemp(dir=backup.parent, prefix=".", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as file:
             file.write(data)
-        os.chmod(tmp, target.stat().st_mode & 0o777)
-        os.replace(tmp, backup)
+        _copy_access(target, tmp)
+        _patiently(partial(os.replace, tmp, backup), target.name)
     except BaseException:
         with suppress(OSError):
             os.unlink(tmp)
@@ -355,12 +383,17 @@ def _back_up(root: Path, target: Path, data: bytes) -> Path:
     return backup
 
 
+def _backups(folder: Path, stem: str) -> list[Path]:
+    """The backups of one file, oldest first."""
+    own = re.compile(re.escape(stem) + r"-\d{8}-\d{6}-\d{6}\.md")
+    return sorted(p for p in folder.iterdir() if own.fullmatch(p.name))
+
+
 def _prune_backups(newest: Path) -> None:
     """Keep the last versions of the file `newest` belongs to."""
-    stem = newest.name[: -len("-20260101-000000-000000.md")]
-    own = re.compile(re.escape(stem) + r"-\d{8}-\d{6}-\d{6}\.md")
-    old = sorted(p for p in newest.parent.iterdir() if own.fullmatch(p.name))
-    for path in old[:-MAX_BACKUPS_PER_FILE]:
+    stem = newest.stem[: -len(f"-{_STAMP_EXAMPLE}")]
+    others = [p for p in _backups(newest.parent, stem) if p != newest]
+    for path in others[: -(MAX_BACKUPS_PER_FILE - 1)]:
         with suppress(OSError):
             path.unlink(missing_ok=True)
 
@@ -399,6 +432,7 @@ def write_notes(
         reset = mode == "replace" and content is not None and not body
         if not body and not fields and not reset:
             raise ValueError("Nothing to write: give content or fields.")
+        readable = True
         try:
             old = _decode(raw, errors="strict") or template
         except UnicodeDecodeError:
@@ -407,7 +441,7 @@ def write_notes(
                     f"{target.name} is not saved as UTF-8. Ask the player to save it as UTF-8 "
                     "in a text editor; nothing was changed."
                 ) from None
-            old = _decode(raw)
+            old, readable = _decode(raw), False
         if reset:
             new = template
         elif not body:
@@ -439,7 +473,8 @@ def write_notes(
         }
         if target.exists() and not os.access(target, os.W_OK):
             raise PermissionError(f"{target.name} is write-protected; nothing was changed.")
-        backup = _back_up(root, target, raw) if raw and not new.startswith(old.rstrip()) else None
+        kept_all = readable and new.startswith(old.rstrip())
+        backup = _back_up(root, target, raw) if raw and not kept_all else None
         try:
             _replace_file(target, data, raw)
         except BaseException:

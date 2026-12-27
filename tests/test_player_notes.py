@@ -93,6 +93,24 @@ def test_backup_limit_leaves_similar_names_alone(folder: Path) -> None:
     assert len(_backups(folder, "characters-Foo-Bar")) == 1
 
 
+def test_the_newest_backup_survives_a_clock_set_back(folder: Path) -> None:
+    poe2_notes(action="write", file="notes.md", content="first", mode="replace")
+    for i in range(notes.MAX_BACKUPS_PER_FILE):
+        (folder / ".backups" / f"notes-20990101-000000-{i:06}.md").write_text(f"later {i}")
+    for old in ("first", "second", "third"):
+        assert (folder / "notes.md").read_text(encoding="utf-8") == f"{old}\n"
+        new = {"first": "second", "second": "third", "third": "fourth"}[old]
+        written = poe2_notes(action="write", file="notes.md", content=new, mode="replace")
+        assert (folder / written["backup"]).read_text(encoding="utf-8") == f"{old}\n"
+        assert _backups(folder, "notes")[-1] == folder / written["backup"]
+        assert len(_backups(folder, "notes")) == notes.MAX_BACKUPS_PER_FILE
+    # A made-up name that is no date, or the last possible one, must not stop a save.
+    for stamp in ("99999999-999999-999999", "99991231-235959-999999"):
+        (folder / ".backups" / f"notes-{stamp}.md").write_text("odd")
+        written = poe2_notes(action="write", file="notes.md", content=stamp, mode="replace")
+        assert (folder / written["backup"]).is_file()
+
+
 def test_empty_replace_resets_the_file(folder: Path) -> None:
     poe2_notes(action="write", file="notes.md", content="Secret.")
     result = poe2_notes(action="write", file="notes.md", content="", mode="replace")
@@ -136,6 +154,12 @@ def test_write_protected_and_non_utf8_files(folder: Path) -> None:
     assert "UTF-8" in str(poe2_notes(action="write", file="notes.md", content="x")["error"])
     written = poe2_notes(action="write", file="notes.md", content="new", mode="replace")
     assert (folder / written["backup"]).read_bytes() == "Für später".encode("cp1252")
+    # The unreadable letters are lost even when the new text starts with what could be read.
+    path.write_bytes("Für später".encode("cp1252"))
+    longer = "F\ufffdr sp\ufffdter, more"
+    written = poe2_notes(action="write", file="notes.md", content=longer, mode="replace")
+    assert (folder / written["backup"]).read_bytes() == "Für später".encode("cp1252")
+    poe2_notes(action="write", file="notes.md", content="new", mode="replace")
     path.chmod(0o444)
     try:
         assert "error" in poe2_notes(action="write", file="notes.md", content="x")
@@ -384,6 +408,42 @@ def test_a_linked_character_is_neither_read_nor_written(folder: Path) -> None:
     assert private.read_text(encoding="utf-8") == "- Trade account: Private#1"
 
 
+@pytest.mark.parametrize("prefixed", ["file", "folder"])
+def test_the_long_path_prefix_of_windows_is_no_link(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, prefixed: str
+) -> None:
+    """Windows returns `\\\\?\\C:\\...` when another client swaps the file at that moment."""
+    poe2_notes(action="write", character="Witch", content="old", fields={"stage": "Maps"})
+    real_resolve = Path.resolve
+
+    def resolve(self: Path, strict: bool = False) -> Path:
+        path = real_resolve(self, strict)
+        return Path(f"\\\\?\\{path}") if (path == folder) == (prefixed == "folder") else path
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    assert poe2_notes(action="write", file="notes.md", content="saved")["ok"]
+    assert poe2_notes(action="write", character="Witch", content="saved too")["ok"]
+    result = poe2_notes()
+    assert "saved" in result["notes"]
+    assert result["characters"][0]["fields"] == {"stage": "Maps"}
+    assert "saved too" in result["characters"][0]["text"]
+
+
+@pytest.mark.parametrize(
+    ("resolved", "expected"),
+    [
+        ("\\\\?\\C:\\Notes\\rules.md", "C:\\Notes\\rules.md"),
+        ("\\\\?\\UNC\\nas\\share\\rules.md", "\\\\nas\\share\\rules.md"),
+        ("C:\\Notes\\rules.md", "C:\\Notes\\rules.md"),
+    ],
+)
+def test_the_prefix_is_taken_off_local_and_network_paths(
+    monkeypatch: pytest.MonkeyPatch, resolved: str, expected: str
+) -> None:
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: Path(resolved))
+    assert str(notes._real(Path("x"))) == expected
+
+
 def test_the_whole_folder_may_be_a_link(folder: Path) -> None:
     synced = folder.parent / "synced"
     synced.mkdir()
@@ -557,3 +617,34 @@ def test_a_backup_is_private_before_it_has_any_text(
     monkeypatch.setattr(notes.os, "fdopen", look_first)
     assert "backup" in poe2_notes(action="write", file="notes.md", content="x", mode="replace")
     assert modes == [0o600, 0o600]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+@pytest.mark.parametrize("allowed", [True, False])
+def test_a_shared_file_is_not_opened_to_another_group(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, allowed: bool
+) -> None:
+    poe2_notes(action="write", file="notes.md", content="old", mode="replace")
+    (folder / "notes.md").chmod(0o640)
+    group = (folder / "notes.md").stat().st_gid
+    real_stat = os.stat
+    asked: list[tuple[int, int]] = []
+
+    def other_group(path: object, **kwargs: object) -> object:
+        info = real_stat(path, **kwargs)  # type: ignore[call-overload]
+        if not str(path).endswith(".tmp"):
+            return info
+        return os.stat_result((*info[:5], group + 1, *info[6:]))
+
+    def chown(_path: str, uid: int, gid: int) -> None:
+        asked.append((uid, gid))
+        if not allowed:
+            raise PermissionError("not a member")
+
+    monkeypatch.setattr(notes.os, "stat", other_group)
+    monkeypatch.setattr(notes.os, "chown", chown)
+    saved = poe2_notes(action="write", file="notes.md", content="new", mode="replace")
+    monkeypatch.undo()
+    assert asked == [(-1, group), (-1, group)]
+    for path in (folder / "notes.md", folder / saved["backup"]):
+        assert path.stat().st_mode & 0o777 == (0o640 if allowed else 0o600)
