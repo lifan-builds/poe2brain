@@ -18,9 +18,10 @@ import sys
 import tempfile
 import time
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -135,6 +136,22 @@ def _write_lock(root: Path) -> Iterator[None]:
         yield
 
 
+def _patiently[T](action: Callable[[], T], name: str) -> T:
+    """Windows: a virus scanner, a sync or an editor may hold a file. Wait up to a second."""
+    for wait in (0.1, 0.3, 0.6):
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(wait)
+    try:
+        return action()
+    except PermissionError as exc:
+        raise PermissionError(
+            f"{name} is open in another program or access is denied; nothing was changed. "
+            "Close it there and try again."
+        ) from exc
+
+
 def _replace_file(path: Path, data: bytes) -> None:
     """Swap in the whole new file at once, so a failed write leaves the old one intact."""
     path = path.resolve()
@@ -148,13 +165,7 @@ def _replace_file(path: Path, data: bytes) -> None:
             os.chmod(tmp, path.stat().st_mode & 0o777)
         else:
             os.chmod(tmp, 0o644)
-        for wait in (0.1, 0.3, 0.6):  # Windows: a virus scanner or sync may hold the file briefly
-            try:
-                os.replace(tmp, path)
-                return
-            except PermissionError:
-                time.sleep(wait)
-        os.replace(tmp, path)
+        _patiently(lambda: os.replace(tmp, path), path.name)
     except BaseException:
         with suppress(OSError):
             os.unlink(tmp)
@@ -276,7 +287,7 @@ def read_notes(character: str | None = None, *, folder: Path | None = None) -> d
         missing = None if paths else wanted.stem
     characters = []
     for path in paths:
-        text = _read(path)
+        text = _patiently(partial(_read, path), path.name)
         entry: dict[str, Any] = {
             "name": path.stem,
             "file": f"{CHARACTERS_DIR}/{path.name}",
@@ -287,8 +298,8 @@ def read_notes(character: str | None = None, *, folder: Path | None = None) -> d
         characters.append(entry)
     result: dict[str, Any] = {
         "folder": str(root),
-        "rules": _read(root / "rules.md"),
-        "notes": _read(root / "notes.md"),
+        "rules": _patiently(partial(_read, root / "rules.md"), "rules.md"),
+        "notes": _patiently(partial(_read, root / "notes.md"), "notes.md"),
         "characters": characters,
     }
     shown = [root / name for name in _TEMPLATES] + (paths if len(paths) == 1 else [])
@@ -337,7 +348,7 @@ def write_notes(
         template = (
             CHARACTER_TEMPLATE.format(name=target.stem) if is_character else _TEMPLATES[target.name]
         )
-        raw = target.read_bytes() if target.is_file() else b""
+        raw = _patiently(target.read_bytes, target.name) if target.is_file() else b""
         if len(raw) > MAX_FILE_BYTES:
             raise ValueError(
                 f"{target.name} is over {MAX_FILE_BYTES // 1000} KB, more than this tool reads. "

@@ -151,6 +151,31 @@ def test_a_failed_write_keeps_the_old_file(folder: Path, monkeypatch: pytest.Mon
     assert not list(folder.glob("*.tmp")) and not list(folder.glob(".*.tmp"))
 
 
+@pytest.mark.parametrize("step", ["read", "replace"])
+def test_a_file_held_by_another_program(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """Windows refuses both while an editor or a scanner holds the file."""
+    poe2_notes(action="write", file="notes.md", content="Important.")
+    real = Path.read_bytes if step == "read" else notes.os.replace
+    refusals = iter([True, True, False])
+
+    def held(*args: object) -> object:
+        if next(refusals, True):
+            raise PermissionError("[WinError 32]")
+        return real(*args)
+
+    where, name = (Path, "read_bytes") if step == "read" else (notes.os, "replace")
+    monkeypatch.setattr(notes.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(where, name, held)
+    assert poe2_notes(action="write", file="notes.md", content="Saved.")["ok"]
+    failed = poe2_notes(action="write", file="notes.md", content="Lost.")
+    monkeypatch.undo()
+    assert "open in another program" in str(failed["error"])
+    text = (folder / "notes.md").read_text(encoding="utf-8")
+    assert "Important." in text and "Saved." in text and "Lost." not in text
+
+
 def test_two_clients_writing_at_once_lose_nothing(folder: Path) -> None:
     code = (
         "import sys; from poe2brain.notes import write_notes\n"
