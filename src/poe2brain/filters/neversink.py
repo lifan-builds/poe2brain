@@ -38,6 +38,7 @@ from poe2brain.filters.grammar import (
 )
 from poe2brain.filters.sections import (
     STRICTNESS_POLICIES,
+    GearOverrides,
     _quote_list,
     _render_show_block,
     bucket_fungible_economy_items,
@@ -985,12 +986,19 @@ class NeverSinkAdapter:
             if own_client:
                 client.close()
 
-    def _sample_bases(self, context: BuildFilterContext, league: str) -> dict[str, dict]:
+    def _sample_bases(
+        self, context: BuildFilterContext, league: str, gear_overrides: GearOverrides
+    ) -> dict[str, dict]:
         """Limit the export to three public Trade2 searches, sharing one rate limiter."""
         from poe2brain.trade.link_builder import build_trade_link
         from poe2brain.trade.trade2_client import Trade2Client
 
-        weapons, armours = _query_top_bases_for_context(context, self.index)
+        weapons, armours = _query_top_bases_for_context(
+            context,
+            self.index,
+            hidden_classes=gear_overrides.hidden_classes,
+            covered_bases=gear_overrides.covered_bases(80, normal_only=True),
+        )
         samples = {}
         with Trade2Client(economy=self.generator.economy_service) as client:
             for base in dict.fromkeys(weapons[:2] + armours[:1]):
@@ -1119,6 +1127,7 @@ class NeverSinkAdapter:
         price_source = None
         base_samples = {}
         if should_inject_std or has_custom_rules:
+            gear_overrides = GearOverrides.resolve(self.index, custom_rules)
             active_theme = resolved_theme or get_visual_theme("forbidden_abyss")
             ov_text_blocks: list[str] = []
             if has_custom_rules and custom_rules is not None:
@@ -1167,7 +1176,9 @@ class NeverSinkAdapter:
                             )
                         )
                     if use_live_economy and resolved_build_ctx and "ssf" not in league.lower():
-                        base_samples = self._sample_bases(resolved_build_ctx, league)
+                        base_samples = self._sample_bases(
+                            resolved_build_ctx, league, gear_overrides
+                        )
                         floor = 12 * exalted_scale(prices_ex)
                         valuable = [
                             name
@@ -1202,6 +1213,7 @@ class NeverSinkAdapter:
                             resolved_build_ctx,
                             self.index,
                             active_theme,
+                            hidden_classes=gear_overrides.hidden_classes,
                             sound_pack=sound_pack,
                             require_custom_sounds=require_custom_sounds,
                         )
@@ -1215,6 +1227,7 @@ class NeverSinkAdapter:
                         require_custom_sounds=require_custom_sounds,
                         prices_ex=prices_ex,
                         include_economy=not base_only,
+                        gear_overrides=gear_overrides,
                     )
                 )
             if ov_text_blocks:

@@ -411,6 +411,45 @@ def get_visual_theme(theme_id: str) -> VisualThemeSpec:
     return BUILTIN_THEME_PRESETS[key].model_copy(deep=True)
 
 
+# NeverSink's optional custom sound pack. All clips are supplied by the player.
+# Custom clip numbers do not always match native sound IDs (e.g. 4 is maps).
+CUSTOM_SOUNDS = {
+    "T0": "6veryvaluable.mp3",
+    "chase_unpriced": "6veryvaluable.mp3",
+    "T1": "1maybevaluable.mp3",
+    "T2": "2currency.mp3",
+    "T3": "2currency.mp3",
+    "unique": "3uniques.mp3",
+    "maps": "5highmaps.mp3",
+    "tablet": "4maps.mp3",
+    "craft": "7chancing.mp3",
+    "jewel": "7chancing.mp3",
+    "trials": "1maybevaluable.mp3",
+    "gems": "1maybevaluable.mp3",
+}
+
+
+def with_neversink_sounds(theme: VisualThemeSpec) -> VisualThemeSpec:
+    """Use the player's clips on audible tiers without changing the theme's silent tiers."""
+    cues = {
+        "s_plus": "T0",
+        "s": "T1",
+        "a": "T2",
+        "b": "T3",
+        "c": "T3",
+        "waystone_high": "maps",
+        "waystone_prog": "tablet",
+        "build_upgrade": "craft",
+        "chancing": "craft",
+    }
+    result = theme.model_copy(deep=True)
+    for tier, cue in cues.items():
+        style = result.tiers[tier]
+        if style.builtin_sound_id is not None:
+            style.custom_sound = CUSTOM_SOUNDS[cue]
+    return result
+
+
 def _extract_colors_from_clause(clause: str) -> list[RgbaColor]:
     positioned: list[tuple[int, int, RgbaColor]] = []
 

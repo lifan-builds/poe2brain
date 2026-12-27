@@ -17,14 +17,18 @@ from poe2brain.filters.crafting_bases import crafting_groups
 from poe2brain.filters.grammar import FilterGamedataIndex
 from poe2brain.filters.live_pricing import TIERS, PriceTiers
 from poe2brain.filters.sections import (
+    NO_GEAR_OVERRIDES,
     ULTIMATE_FLASKS_055,
+    GearOverrides,
     _quote_list,
     _render_show_block,
 )
-from poe2brain.filters.themes import _mk_tier
+from poe2brain.filters.themes import CUSTOM_SOUNDS, _mk_tier
 from poe2brain.models.filters import (
     FilterCompileResult,
+    SoundPackManifest,
     TierVisualStyle,
+    VisualThemeSpec,
 )
 from poe2brain.models.filters import (
     SemanticDropTier as Tier,
@@ -32,22 +36,6 @@ from poe2brain.models.filters import (
 
 PRESET = "cn-very-strict"
 DEFAULT_NAME = "poe2brain_CN_VeryStrict_Live"
-# NeverSink's optional custom sound pack. All clips are supplied by the player.
-# Custom clip numbers do not always match native sound IDs (e.g. 4 is maps).
-CUSTOM_SOUNDS = {
-    "T0": "6veryvaluable.mp3",
-    "chase_unpriced": "6veryvaluable.mp3",
-    "T1": "1maybevaluable.mp3",
-    "T2": "2currency.mp3",
-    "T3": "2currency.mp3",
-    "unique": "3uniques.mp3",
-    "maps": "5highmaps.mp3",
-    "tablet": "4maps.mp3",
-    "craft": "7chancing.mp3",
-    "jewel": "7chancing.mp3",
-    "trials": "1maybevaluable.mp3",
-    "gems": "1maybevaluable.mp3",
-}
 
 CURRENCY = {
     "T0": _mk_tier(
@@ -179,17 +167,27 @@ def _large_icon(style: TierVisualStyle) -> TierVisualStyle:
     return style.model_copy(update={"minimap_icon": icon.model_copy(update={"size": 0})})
 
 
-def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -> str:
+def render(
+    index: FilterGamedataIndex,
+    prices: PriceTiers,
+    *,
+    sound_mode: str,
+    overrides: Sequence[str] = (),
+    gear_overrides: GearOverrides = NO_GEAR_OVERRIDES,
+    theme: VisualThemeSpec | None = None,
+    sound_pack: SoundPackManifest | None = None,
+) -> str:
     """Terminal rules in first-match order. Only explicitly priced bases can hit a price hide."""
     if sound_mode not in {"native", "neversink-custom"}:
         raise ValueError("sound_mode must be native or neversink-custom")
     cuts = prices.thresholds
     blocks = [
         "# poe2brain · 中文极严 · 异界刷图\n"
-        "# 通货按单件崇高石计价。粉色暗金按同底材最高价提示，拾取鉴定后再估价。\n"
-        "# 白底冰青方块 · 蓝底宝蓝菱形 · 黄底琥珀六边形\n"
-        "# 提示音沿用 NeverSink 分级和自定义音包命名约定"
+        "# 通货按单件崇高石计价。共享暗金按同底材最高价提示，拾取鉴定后再估价。"
     ]
+    if theme is None:
+        blocks.append("# 粉色提示共享暗金 · 白底冰青方块 · 蓝底宝蓝菱形 · 黄底琥珀六边形")
+    blocks.extend(overrides)
 
     def show(kind: str, tier: str, label: str, style: TierVisualStyle, *conditions: str) -> None:
         cue = tier if kind == "currency" or tier == "tablet" else kind
@@ -199,7 +197,8 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
                 kind,
                 tier,
                 conditions,
-                style,
+                theme.tiers[style.tier.value] if theme else style,
+                sound_pack=sound_pack,
                 section_comment=label,
                 custom_sound=sound,
             )
@@ -347,31 +346,34 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
     hide("supplies", "略过普通药剂与护符", 'Class == "Life Flasks" "Mana Flasks" "Charms"')
     hide("gold", "略过小堆金币", 'BaseType == "Gold"', "StackSize < 1000")
 
-    gear = "Class == " + _quote_list(
-        [
-            *WEAPON_FILTER_CLASSES,
-            *OFFHAND_FILTER_CLASSES,
-            *ARMOUR_FILTER_CLASSES,
-            "Belts",
-            "Rings",
-            "Amulets",
-        ]
-    )
-    show(
-        "craft",
-        "rare_top",
-        "四至五阶未鉴定黄装",
-        CRAFT["Rare"],
-        gear,
-        "Rarity Rare",
-        "UnidentifiedItemTier >= 4",
-    )
-    groups = crafting_groups(index)
+    gear_classes = {
+        *WEAPON_FILTER_CLASSES,
+        *OFFHAND_FILTER_CLASSES,
+        *ARMOUR_FILTER_CLASSES,
+        "Belts",
+        "Rings",
+        "Amulets",
+    } - gear_overrides.hidden_classes
+    gear = "Class == " + _quote_list(gear_classes) if gear_classes else None
+    if gear:
+        show(
+            "craft",
+            "rare_top",
+            "四至五阶未鉴定黄装",
+            CRAFT["Rare"],
+            gear,
+            "Rarity Rare",
+            "UnidentifiedItemTier >= 4",
+        )
+    groups = crafting_groups(index, include=("Guardian Greathelm", "Grim Gloves", "Ornate Greaves"))
     for rarity, label in (("Normal", "白底"), ("Magic", "蓝底"), ("Rare", "黄底")):
         style = CRAFT[rarity]
         condition = f"Rarity {rarity}"
         tier = rarity.lower()
-        show("jewel", tier, f"{label} · 珠宝与时迭珠宝", style, condition, 'Class == "Jewels"')
+        if "Jewels" not in gear_overrides.hidden_classes:
+            show("jewel", tier, f"{label} · 珠宝与时迭珠宝", style, condition, 'Class == "Jewels"')
+        if not gear:
+            continue
         for special in ("Quality >= 21", "Sockets >= 3", "FracturedItem True"):
             show(
                 "craft", tier, f"{label} · 超品质、多孔或破裂底材", style, condition, gear, special
@@ -381,11 +383,14 @@ def render(index: FilterGamedataIndex, prices: PriceTiers, *, sound_mode: str) -
                 "craft",
                 tier,
                 f"{label} · {group.label} · 物等 {group.item_level} 起",
-                group.bases,
+                gear_overrides.crafting_candidates(
+                    index, group.bases, group.item_level, normal_only=rarity == "Normal"
+                ),
                 style,
                 condition,
                 f"ItemLevel >= {group.item_level}",
             )
-    hide("gear", "隐藏其余普通、魔法与稀有装备", gear, "Rarity Normal Magic Rare")
+    if gear:
+        hide("gear", "隐藏其余普通、魔法与稀有装备", gear, "Rarity Normal Magic Rare")
     show("safety", "unpriced", "未报价通货与其他未分类掉落", QUIET)
     return "\n\n".join(blocks) + "\n"

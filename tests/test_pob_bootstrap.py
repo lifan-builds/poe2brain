@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -144,3 +145,57 @@ def test_windows_override_reuses_matching_engine(
     bootstrap.bootstrap_pob2_runtime()
     assert downloads == []
     _assert_revision(OLD_COMMIT, True)
+
+
+def test_windows_current_outer_manifest_cannot_hide_an_old_engine(
+    desktop: Path, downloads: list[str]
+) -> None:
+    paths = get_pob2_paths()
+    _windows_tree(paths.repo_dir)
+    (paths.root_dir / "manifest.json").write_text(
+        json.dumps({"pob2_commit": POB2_PINNED_COMMIT}), encoding="utf-8"
+    )
+    (paths.repo_dir / "poe2brain_engine_manifest.json").write_text(
+        json.dumps({"pob2_commit": OLD_COMMIT}), encoding="utf-8"
+    )
+    assert bootstrap.is_pob2_commit_current(paths) is False
+    assert _read_pob2_manifest_commit_fast(paths.root_dir) == OLD_COMMIT
+    bootstrap.bootstrap_pob2_runtime()
+    assert downloads == [POB2_PINNED_COMMIT]
+    _assert_revision(POB2_PINNED_COMMIT, True)
+
+
+def test_windows_interrupted_source_fallback_repairs_manifest_without_redownload(
+    desktop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = get_pob2_paths()
+    _windows_tree(paths.repo_dir)
+    manifest = paths.root_dir / "manifest.json"
+    manifest.write_text(json.dumps({"pob2_commit": OLD_COMMIT}), encoding="utf-8")
+    requests = []
+
+    def download(url: str, dest: Path, **kwargs: object) -> str:
+        requests.append(dest.name)
+        with zipfile.ZipFile(dest, "w") as zf:
+            for file in desktop.rglob("*"):
+                zf.write(file, Path("pob") / file.relative_to(desktop))
+            if dest.name == "pob2-engine.zip":
+                zf.writestr(
+                    "pob/poe2brain_engine_manifest.json", json.dumps({"pob2_commit": OLD_COMMIT})
+                )
+            else:
+                assert url.endswith(f"/{POB2_PINNED_COMMIT}.zip")
+        return url
+
+    monkeypatch.setattr(bootstrap, "_download_with_mirror_fallback", download)
+    attempts = iter([False, True])
+    monkeypatch.setattr(bootstrap, "_smoke_test_windows_runtime", lambda paths: next(attempts))
+    with pytest.raises(RuntimeError, match="smoke test failed"):
+        bootstrap.bootstrap_pob2_runtime()
+    assert json.loads(manifest.read_text())["pob2_commit"] == OLD_COMMIT
+    assert bootstrap.read_pob2_manifest_commit(paths) == POB2_PINNED_COMMIT
+    assert _read_pob2_manifest_commit_fast(paths.root_dir) == POB2_PINNED_COMMIT
+    assert not bootstrap.is_pob2_slim(paths)
+    bootstrap.bootstrap_pob2_runtime()
+    assert requests == ["pob2-engine.zip", "pob2.zip"]
+    _assert_revision(POB2_PINNED_COMMIT, True)

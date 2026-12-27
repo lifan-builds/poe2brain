@@ -585,7 +585,7 @@ def test_fast_craft_returns_none_for_typer_fallbacks(monkeypatch: pytest.MonkeyP
 
 
 def test_r4_hypergraph_and_fast_clipboard_exact_r3_numerical_parity() -> None:
-    """Check both paths against the 1.0 ring pool with normalized cast speed weights."""
+    """Check both paths against the 1.0.1 ring pool with estimated frequency changes."""
     parsed = _parse_clipboard_fast(HALF_CRAFTED_RING)
     assert parsed is not None
     assert parsed.base_type == "Prismatic Ring"
@@ -602,12 +602,12 @@ def test_r4_hypergraph_and_fast_clipboard_exact_r3_numerical_parity() -> None:
             n_sims=3000,
             use_fallback_prices=True,
         )
-        assert conj.profiles["optimal_ev"].expected_cost_ex == 403.54
-        assert conj.profiles["optimal_ev"].expected_clicks == 365.72
-        assert conj.profiles["safe_steady"].expected_cost_ex == 403.54
-        assert conj.profiles["safe_steady"].expected_clicks == 365.72
-        assert conj.profiles["low_click"].expected_cost_ex == 1349.02
-        assert conj.profiles["low_click"].expected_clicks == 67.64
+        assert conj.profiles["optimal_ev"].expected_cost_ex == 442.38
+        assert conj.profiles["optimal_ev"].expected_clicks == 402.78
+        assert conj.profiles["safe_steady"].expected_cost_ex == 536.73
+        assert conj.profiles["safe_steady"].expected_clicks == 228.83
+        assert conj.profiles["low_click"].expected_cost_ex == 1455.56
+        assert conj.profiles["low_click"].expected_clicks == 70.66
 
         flex = plan_craft_v2(
             eng,
@@ -621,13 +621,13 @@ def test_r4_hypergraph_and_fast_clipboard_exact_r3_numerical_parity() -> None:
             use_fallback_prices=True,
         )
         opt = flex.profiles["optimal_ev"]
-        assert opt.expected_cost_ex == 460.90
-        assert opt.gross_expected_cost_ex == 1744.13
-        assert opt.expected_jackpot_credit_ex == 1283.23
-        assert opt.expected_clicks == 1477.65
-        assert (opt.p50_ex, opt.p80_ex, opt.p95_ex) == (291.07, 935.18, 1839.41)
-        assert flex.profiles["low_click"].expected_cost_ex == 1154.22
-        assert flex.profiles["low_click"].expected_clicks == 74.23
+        assert opt.expected_cost_ex == 519.30
+        assert opt.gross_expected_cost_ex == 1837.79
+        assert opt.expected_jackpot_credit_ex == 1318.49
+        assert opt.expected_clicks == 1550.61
+        assert (opt.p50_ex, opt.p80_ex, opt.p95_ex) == (341.18, 916.37, 1785.34)
+        assert flex.profiles["low_click"].expected_cost_ex == 1175.46
+        assert flex.profiles["low_click"].expected_clicks == 78.0
 
         planner = CraftingPlanner(eng)
         nxt = recommend_craft_next(
@@ -642,8 +642,8 @@ def test_r4_hypergraph_and_fast_clipboard_exact_r3_numerical_parity() -> None:
             offline_prices=True,
         )
         assert nxt.stop_loss_verdict == "continue"
-        assert nxt.continue_ev_ex == 429.85
-        assert nxt.restart_ev_ex == 460.90
+        assert nxt.continue_ev_ex == 483.34
+        assert nxt.restart_ev_ex == 519.30
         assert nxt.recommended_option is not None
         assert nxt.recommended_option.action_label == "Preserved Collarbone"
 

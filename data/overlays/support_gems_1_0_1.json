@@ -1,0 +1,32 @@
+{
+  "Toxic Residue": {
+    "id": "Metadata/Items/Gem/SupportGemToxicResidue",
+    "tier": 3,
+    "tags": [
+      "support",
+      "projectile",
+      "chaos"
+    ],
+    "dexterity": 5,
+    "description": "Supports Skills that create Poisonous gas clouds, causing them to apply a Poison coating to Projectiles fired by you or your Allies that pass through the cloud. Coated Projectiles Poison on Hit.",
+    "modifiers": [
+      "Projectiles that have passed through gas clouds created by Supported Skills Poison on Hit, with 15% more Magnitude"
+    ],
+    "source": "https://poe2db.tw/us/Toxic_Residue"
+  },
+  "Scattered Fragments": {
+    "id": "Metadata/Items/Gems/SupportGemScatteredFragments",
+    "tier": 5,
+    "tags": [
+      "support",
+      "projectile"
+    ],
+    "dexterity": 5,
+    "description": "Supports Skills which create Fragments, causing those Fragments to be ejected with highly variable angle and speed to spread over a wider area.",
+    "modifiers": [
+      "Supported Skills have 30% more Projectile speed",
+      "Each Fragment fired by Supported Skills has random Projectile speed and angle variation"
+    ],
+    "source": "https://poe2db.tw/us/Scattered_Fragments"
+  }
+}

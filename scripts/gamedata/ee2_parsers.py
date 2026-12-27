@@ -1823,6 +1823,7 @@ def build_crafting_lever_rows(
             if omen_rule is not None:
                 side_con = omen_rule.side.value if omen_rule.side else None
                 boss_con = omen_rule.boss
+                target_classes = list(omen_rule.item_classes)
         elif "Jawbone" in name or "Rib" in name or "Collarbone" in name:
             cat = "bone"
             applies_to = "rare->desecrated_rare"
@@ -2390,6 +2391,7 @@ def build_patch_1_0_delta_rows(
                 pob2_status,
                 source_section,
                 source_url,
+                entry.get("patch", payload["patch"]),
             )
         )
 

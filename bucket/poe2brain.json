@@ -1,11 +1,11 @@
 {
-    "version": "0.10.0",
+    "version": "0.10.2",
     "description": "Path of Exile 2 game data, headless PoB2 calculations and MCP server",
     "homepage": "https://github.com/lifan-builds/poe2brain",
     "license": "GPL-3.0-only",
     "depends": "main/uv",
-    "url": "https://files.pythonhosted.org/packages/31/ed/5edf235ec757eb117552fa266af0289e37c6e9b1ec18618c0552ae1c3cb8/poe2brain-0.10.0-py3-none-any.whl",
-    "hash": "4fd2156c22e421a8aaee0e5e310cd917e28eee20d8f39c5cc63253ac147c9987",
+    "url": "https://files.pythonhosted.org/packages/43/b1/1c91dda2da4a610bcf57afbafc0fd0a682584b3c8193655208e3fb38669b/poe2brain-0.10.2-py3-none-any.whl",
+    "hash": "572c8ce400c8a0a124280edc1a1311be3f1580d42e92cc4c6c3c1f46c6f648f6",
     "installer": {
         "script": [
             "uv venv --python 3.13 \"$dir\\venv\"",

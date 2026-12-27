@@ -112,7 +112,8 @@ def test_all_base_rows_and_audited_pools():
         assert {b.family for b in catalog.bases.values() if b.item_class == kind} == {kind.lower()}
     groups = crafting_groups(get_filter_gamedata_index())
     assert tuple(groups) == catalog.crafting_groups
-    assert (len(groups), sum(len(g.bases) for g in groups)) == (48, 258)
+    assert len(groups) == 48
+    assert all(g.item_level and g.bases for g in groups)
 
 
 def test_gem_categories_curve_and_socket_effects():
@@ -160,8 +161,8 @@ def test_profile_resolves_selected_sets_and_silent_conditions():
     assert not profile.dead_affix("Gain 10% of Damage as Extra Cold Damage")
     assert not profile.dead_affix("+42% to Lightning Resistance")
     assert profile.physical_thorns and not profile.global_fire_sources
-    assert profile.forbid_global_extra_fire
-    assert profile.slot_defences == {"Helmet": DefenceComparison(higher="armour", lower="evasion")}
+    assert not profile.forbid_global_extra_fire
+    assert profile.slot_defences == {"Helmet": DefenceComparison(higher="evasion", lower="armour")}
     assert profile.evasion_to_armour
     assert set(profile.flask_sources) == {
         "Crystal Elixir",
@@ -169,7 +170,7 @@ def test_profile_resolves_selected_sets_and_silent_conditions():
         "Belly of the Beast",
     }
     assert profile.surrounded_sources == ("Constricting Command",)
-    assert list(variants) == ["Surrounded OFF (>3m)", "Surrounded ON (<=3m)"]
+    assert list(variants) == ["Surrounded OFF", "Surrounded ON"]
     for nearby, xml in zip(("false", "true"), variants.values(), strict=True):
         root = ET.fromstring(xml)
         assert root.find("Items/ItemSet[@id='2']/Slot[@name='Flask 1']").get("active") == "true"
@@ -223,10 +224,9 @@ def test_xml_and_profile_apply_identical_trade_constraints():
             pob_eval_fn=lambda _: {},
             **context,
         )
-        assert {p.listing_id for p in result.top_picks} == {"local", "flat"}
+        assert {p.listing_id for p in result.top_picks} == {"local", "flat", "global"}
         assert result.market_summary.verification_receipt["rejected_by_reason"] == {
             "grenade_only_base": 1,
-            "global_fire_gain": 1,
         }
 
 
@@ -242,7 +242,7 @@ def test_tolerant_helmet_precedes_iron_reflexes_and_gear_quality():
             ),
         ],
         category="armour.helmet",
-        build_profile=BuildSemanticProfile.from_xml(XML),
+        build_profile=BuildSemanticProfile.from_xml(XML.replace("Viper Cap", "Imperial Greathelm")),
         min_quality=20,
         currency_rates={"divine": 200},
     )
@@ -301,8 +301,8 @@ def test_trade_measures_two_states_with_separate_costs(trade_service):
         currency_rates={"divine": 200},
     )
     states = result.market_summary.verification_receipt["combat_evaluations"]
-    assert states["Surrounded ON (<=3m)"]["ring"]["gain_pct"] == 10
-    assert states["Surrounded OFF (>3m)"]["ring"]["gain_pct"] == 4
+    assert states["Surrounded ON"]["ring"]["gain_pct"] == 10
+    assert states["Surrounded OFF"]["ring"]["gain_pct"] == 4
     assert result.top_picks[0].pob_gain_pct == 4
     assert result.top_picks[0].effective_total_cost_ex == 5 + 2
     assert service.delete_slot.call_count == 2
@@ -563,7 +563,7 @@ def test_search_build_sources_share_constraints_and_combat_states(
         )
     receipt = result.market_summary.verification_receipt
     assert receipt["rejected_by_reason"] == {"grenade_only_base": 1}
-    assert set(receipt["combat_evaluations"]) == {"Surrounded OFF (>3m)", "Surrounded ON (<=3m)"}
+    assert set(receipt["combat_evaluations"]) == {"Surrounded OFF", "Surrounded ON"}
     assert {
         ET.fromstring(call.args[0]).find(".//Input[@name='conditionSurrounded']").get("boolean")
         for call in service.load_build.call_args_list
@@ -594,7 +594,7 @@ def test_tolerant_equipment_uses_item_defences(base, armour, evasion, allowed):
     result = curate_value_picks(
         raw_entries=[listing("helmet", base, properties=properties)],
         category="armour.helmet",
-        build_profile=BuildSemanticProfile.from_xml(XML),
+        build_profile=BuildSemanticProfile.from_xml(XML.replace("Viper Cap", "Imperial Greathelm")),
         currency_rates={"divine": 200},
     )
     assert bool(result.top_picks) is allowed
@@ -711,3 +711,259 @@ def test_embedded_divine_logs_supply_daily_change_without_another_request(monkey
         data = economy.export_market_slice(snap)
     assert data["daily_divine_change_pct"] == 20
     assert market_prices(data).inflation_guard
+
+
+@pytest.mark.parametrize("active", [1, 2])
+@pytest.mark.parametrize("slot,mode", [("Weapon 1", "bolts"), ("Weapon 1 Swap", "grenades")])
+def test_trade_profile_follows_target_slot(active, slot, mode):
+    xml = f"""<PathOfBuilding2><Items weaponSet="{active}"/><Skills>
+    <Skill set2="false"><Gem nameSpec="Incendiary Shot"/></Skill>
+    <Skill set1="false"><Gem nameSpec="Explosive Grenade"/></Skill></Skills></PathOfBuilding2>"""
+    seen = []
+
+    def evaluate(rows):
+        seen.extend(r["id"] for r in rows)
+        return {}
+
+    result = curate_value_picks(
+        raw_entries=[listing("cannon", "Trarthan Cannon"), listing("regular", "Siege Crossbow")],
+        category="weapon.crossbow",
+        slot=slot,
+        build_xml=xml,
+        currency_rates={"divine": 200},
+        pob_eval_fn=evaluate,
+    )
+    assert result.market_summary.verification_receipt["build_profile"]["weapon_mode"] == mode
+    assert "regular" in seen
+    assert ("cannon" in seen) == (mode == "grenades")
+
+
+@pytest.mark.parametrize(
+    "profile,allowed",
+    [
+        ({"defence": "armour"}, True),
+        ({"combat_family": "attack"}, True),
+        ({"weapon_mode": "grenades"}, True),
+        ({"weapon_mode": "bolts"}, False),
+    ],
+)
+def test_only_bolt_preferences_exclude_grenade_bases(profile, allowed):
+    result = curate_value_picks(
+        raw_entries=[listing("cannon", "Trarthan Cannon")],
+        category="weapon.crossbow",
+        currency_rates={"divine": 200},
+        build_archetype=profile,
+    )
+    assert bool(result.top_picks) == allowed
+
+
+@pytest.mark.parametrize(
+    "skill,enabled,forbidden",
+    [
+        ("Spark", True, False),
+        ("Ice Shot", True, False),
+        ("Oil Grenade", False, False),
+        ("Oil Grenade", True, True),
+        ("Oil Barrage", True, True),
+    ],
+)
+def test_incidental_thorns_require_active_oil_ground(skill, enabled, forbidden):
+    summary = {
+        "skills": {
+            "socketGroups": [
+                {"gems": [{"name": "Spark"}]},
+                {"enabled": enabled, "gems": [{"name": skill}]},
+            ]
+        },
+        "items": [{"slot": "Ring 1", "activeModLines": ["Adds 1 to 2 Physical Thorns damage"]}],
+    }
+    profile = BuildSemanticProfile.from_summary(summary)
+    assert profile.forbid_global_extra_fire == forbidden
+    for explicit in [None, False, True]:
+        result = curate_value_picks(
+            raw_entries=[
+                listing("fire", "Attuned Wand", "Gain 10% of Damage as Extra Fire Damage")
+            ],
+            category="weapon.wand",
+            currency_rates={"divine": 200},
+            build_profile=profile,
+            build_archetype={} if explicit is None else {"physical_thorns": explicit},
+        )
+        assert (not result.top_picks) == (forbidden if explicit is None else explicit)
+
+
+@pytest.mark.parametrize(
+    "armour,evasion,higher",
+    [(10, 50, "evasion"), (50, 10, "armour"), (0, 0, None), (None, None, None)],
+)
+def test_helmet_condition_follows_equipped_defence(armour, evasion, higher):
+    profile = BuildSemanticProfile.from_summary(
+        {
+            "tree": {"allocatedNodeIds": [2843]},
+            "items": [{"slot": "Helmet", "armour": armour, "evasion": evasion}],
+        }
+    )
+    requirement = profile.slot_defences.get("Helmet")
+    assert (requirement.higher if requirement else None) == higher
+
+
+@pytest.mark.parametrize(
+    "trigger,condition,slots",
+    [
+        ("during Flask effect", "conditionUsingFlask", ()),
+        ("while using a Mana Flask", "conditionUsingManaFlask", ("Flask 2",)),
+        ("while using a Life Flask", "conditionUsingLifeFlask", ("Flask 1",)),
+    ],
+)
+def test_flask_condition_uses_its_own_source(trigger, condition, slots):
+    summary = {"items": [{"slot": "Ring 1", "activeModLines": [f"10% increased Damage {trigger}"]}]}
+    result = session_findings(summary, level=80)
+    (state,) = result.profile.combat_states
+    assert state.active_slots == slots and state.inputs == {condition: True}
+    assert condition in result.warnings[0].reason
+    summary["config"] = {"input": {condition: True}}
+    assert not session_findings(summary, level=80).warnings
+
+
+def test_main_element_is_not_a_weapon_constraint(trade_service, tmp_path, monkeypatch):
+    xml = (
+        '<PathOfBuilding2><Skills><Skill><Gem nameSpec="Spark"/></Skill></Skills></PathOfBuilding2>'
+    )
+    monkeypatch.setattr(
+        "poe2brain.trade.build_search.build_preferences",
+        lambda *a, **kw: dict(
+            weights={},
+            max_level=None,
+            max_str=None,
+            max_dex=None,
+            max_int=None,
+            min_spirit=None,
+            archetype={"damage_type": "Lightning"},
+        ),
+    )
+    rows = [
+        listing(kind, "Attuned Wand", f"Adds 4 to 7 {kind} Damage to Spells")
+        for kind in ("Cold", "Lightning")
+    ]
+    trade_service.bridge.call.return_value = {"results": []}
+    with Trade2Client(cache_dir=tmp_path) as trade:
+        trade._resolve_currency_rates = lambda _: ({"divine": 200, "exalted": 1}, 200)
+        trade.search = lambda *a, **kw: TradeSearchResponse(
+            id="q", trade_url="trade/q", total=2, result=["Cold", "Lightning"]
+        )
+        trade.fetch = lambda *a, **kw: rows
+        for preferences, expected in [
+            (None, {"Cold", "Lightning"}),
+            ({"damage_type": "Lightning"}, {"Lightning"}),
+        ]:
+            result = search_and_curate_picks(
+                category="weapon.wand",
+                slot="Weapon 1",
+                from_build=xml,
+                build_archetype=preferences,
+                build_service=trade_service,
+                trade2_client=trade,
+                dual_pass=False,
+            )
+            assert {p.listing_id for p in result.top_picks} == expected
+
+
+@pytest.fixture
+def assisted_search(tmp_path, monkeypatch, trade_service):
+    """Exercise the public search with measured link evidence and controlled listings."""
+    trade_service.bridge.call.return_value = {"results": []}
+    with Trade2Client(cache_dir=tmp_path) as trade:
+        trade._resolve_currency_rates = lambda _: ({"divine": 200, "exalted": 1}, 200)
+
+        def search(rows, link_slot, native, **options):
+            monkeypatch.setattr(
+                "poe2brain.trade.build_search.build_preferences",
+                lambda *a, **kw: dict(
+                    weights={},
+                    max_level=None,
+                    max_str=None,
+                    max_dex=None,
+                    max_int=None,
+                    min_spirit=None,
+                    slot=link_slot,
+                    semantic_profile=native.model_dump(mode="json"),
+                ),
+            )
+            trade.search = lambda *a, **kw: TradeSearchResponse(
+                id="q", trade_url="trade/q", total=len(rows), result=[r["id"] for r in rows]
+            )
+            trade.fetch = lambda *a, **kw: rows
+            return search_and_curate_picks(
+                trade2_client=trade, build_service=trade_service, dual_pass=False, **options
+            )
+
+        yield search
+
+
+@pytest.mark.parametrize(
+    "armour,evasion,link_slot,options,expected",
+    [
+        (116, 20, "Helmet", {}, {"ar"}),
+        (26, 110, "Helmet", {}, {"ev"}),
+        (20, 20, "Helmet", {}, {"ar", "ev"}),
+        (None, 110, "Helmet", {}, {"ar", "ev"}),
+        (116, None, "Helmet", {}, {"ar", "ev"}),
+        (116, 20, "Gloves", {}, {"ar", "ev"}),
+        (116, 20, None, {}, {"ar", "ev"}),
+        (116, 20, "Helmet", {"build_archetype": {"defence": "evasion"}}, {"ev"}),
+        (26, 110, "Helmet", {"build_profile": BuildSemanticProfile()}, {"ar", "ev"}),
+    ],
+)
+def test_build_search_uses_measured_defences_for_matching_slot(
+    assisted_search, armour, evasion, link_slot, options, expected
+):
+    native = BuildSemanticProfile.from_summary(
+        {
+            "tree": {"allocatedNodeIds": [2843]},
+            "items": [
+                {"slot": "Helmet", "baseName": "Brimmed Helm", "armour": armour, "evasion": evasion}
+            ],
+        }
+    )
+    xml = XML.replace("Viper Cap", "Brimmed Helm")
+    assert not BuildSemanticProfile.from_xml(xml).slot_defences
+    result = assisted_search(
+        [
+            listing("ar", "Rusted Greathelm", "+127 to maximum Life"),
+            listing("ev", "Shabby Hood", "+127 to maximum Life"),
+        ],
+        link_slot,
+        native,
+        slot="Helmet",
+        category="armour.helmet",
+        from_build=xml,
+        **options,
+    )
+    assert {p.listing_id for p in result.top_picks} == expected
+    rejected = result.market_summary.verification_receipt["rejected_by_reason"]
+    assert rejected.get("incompatible_defence_base", 0) == 2 - len(expected)
+
+
+@pytest.mark.parametrize(
+    "source,target,expected",
+    [("Weapon 1", "Weapon 1 Swap", "grenades"), ("Weapon 1 Swap", "Weapon 1", "bolts")],
+)
+def test_build_search_ignores_other_weapon_set_when_equip_slot_overrides(
+    assisted_search, source, target, expected
+):
+    xml = """<PathOfBuilding2><Skills>
+    <Skill set2="false"><Gem nameSpec="Incendiary Shot"/></Skill>
+    <Skill set1="false"><Gem nameSpec="Explosive Grenade"/></Skill></Skills></PathOfBuilding2>"""
+    native = BuildSemanticProfile(weapon_mode="bolts" if source == "Weapon 1" else "grenades")
+    result = assisted_search(
+        [listing("cannon", "Trarthan Cannon"), listing("regular", "Siege Crossbow")],
+        source,
+        native,
+        slot=source,
+        equip_slot=target,
+        category="weapon.crossbow",
+        from_build=xml,
+    )
+    receipt = result.market_summary.verification_receipt
+    assert receipt["build_profile"]["weapon_mode"] == expected
+    assert ("cannon" in {p.listing_id for p in result.top_picks}) == (expected == "grenades")

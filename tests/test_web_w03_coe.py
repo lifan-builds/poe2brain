@@ -80,9 +80,9 @@ def test_w03a_list_mod_pool_zealot_bow_and_prismatic_ring_exact_counts() -> None
     ring = list_mod_pool("Prismatic Ring", 82)
     assert ring["base_type"] == "Prismatic Ring"
     assert ring["base_group_slug"] == "Rings"
-    assert ring["total_prefix_weight"] == 69_500
-    assert ring["total_suffix_weight"] == 92_100
-    assert ring["total_weight"] == 161_600
+    assert ring["total_prefix_weight"] == 75_500
+    assert ring["total_suffix_weight"] == 91_950
+    assert ring["total_weight"] == 167_450
     assert ring["prefix_family_count"] == 13
     assert ring["suffix_family_count"] == 18
     assert ring["prefix_tier_count"] == 100
@@ -94,9 +94,9 @@ def test_w03a_list_mod_pool_filters_preserve_true_pool_totals() -> None:
     """`side`, `tag`, and `min_tier` filter rows while keeping exact base pool share weights."""
     ring_chaos = list_mod_pool("Prismatic Ring", 82, side="suffix", tag="chaos")
     assert ring_chaos["prefixes"] == []
-    assert ring_chaos["total_prefix_weight"] == 69_500
-    assert ring_chaos["total_suffix_weight"] == 92_100
-    assert ring_chaos["total_weight"] == 161_600
+    assert ring_chaos["total_prefix_weight"] == 75_500
+    assert ring_chaos["total_suffix_weight"] == 91_950
+    assert ring_chaos["total_weight"] == 167_450
     assert ring_chaos["suffix_family_count"] >= 1
     for fam in ring_chaos["suffixes"]:
         for tier in fam["tiers"]:
@@ -108,8 +108,8 @@ def test_w03a_list_mod_pool_filters_preserve_true_pool_totals() -> None:
     )
     t1_chaos = next(t for t in chaos_res_fam["tiers"] if t["display_tier"] == 1)
     assert t1_chaos["weight"] == 250
-    assert t1_chaos["side_share_pct"] == pytest.approx((250 / 92_100) * 100.0, abs=1e-4)
-    assert t1_chaos["pool_share_pct"] == pytest.approx((250 / 161_600) * 100.0, abs=1e-4)
+    assert t1_chaos["side_share_pct"] == pytest.approx((250 / 91_950) * 100.0, abs=1e-4)
+    assert t1_chaos["pool_share_pct"] == pytest.approx((250 / 167_450) * 100.0, abs=1e-4)
 
     bow_t2 = list_mod_pool("Zealot Bow", 82, min_tier=2)
     assert bow_t2["total_weight"] == 105_155
@@ -220,12 +220,12 @@ def test_w03b_mod_blocking_math_exact_weights_and_gain_pct(
 
     assert data["blocked_groups"] == ["IncreasedLife", "FireResistance", "ColdResistance"]
     assert data["blocked_weight"] == 24_000
-    assert data["eligible_pool_weight"] == 137_600
+    assert data["eligible_pool_weight"] == 143_450
     assert data["target_weight"] == 250
-    assert data["unblocked_hit_probability"] == pytest.approx(250 / 161_600, abs=1e-6)
-    assert data["blocked_hit_probability"] == pytest.approx(250 / 137_600, abs=1e-6)
+    assert data["unblocked_hit_probability"] == pytest.approx(250 / 167_450, abs=1e-6)
+    assert data["blocked_hit_probability"] == pytest.approx(250 / 143_450, abs=1e-6)
     assert data["hit_probability"] == data["blocked_hit_probability"]
-    assert data["probability_gain_pct"] == round(24_000 / 137_600 * 100, 2)
+    assert data["probability_gain_pct"] == round(24_000 / 143_450 * 100, 2)
 
     # Suffix-only Omen only removes blocked suffixes (Fire + Cold = 16,000, not Life)
     omen_argv = [*argv, "--omen", "Omen of Dextral Exaltation"]
@@ -236,9 +236,9 @@ def test_w03b_mod_blocking_math_exact_weights_and_gain_pct(
     d2 = json.loads(f_out2)
     assert d2 == json.loads(t_out2)
     assert d2["blocked_weight"] == 16_000
-    assert d2["eligible_pool_weight"] == 76_100
-    assert d2["blocked_hit_probability"] == pytest.approx(250 / 76_100, abs=1e-6)
-    assert d2["probability_gain_pct"] == round(16_000 / 76_100 * 100, 2)
+    assert d2["eligible_pool_weight"] == 75_950
+    assert d2["blocked_hit_probability"] == pytest.approx(250 / 75_950, abs=1e-6)
+    assert d2["probability_gain_pct"] == round(16_000 / 75_950 * 100, 2)
 
 
 def test_w03b_mod_blocking_in_craft_plan_and_plan_v2() -> None:
@@ -307,7 +307,7 @@ def test_w03b_mod_blocking_in_craft_plan_and_plan_v2() -> None:
 
 def test_w03c_confidence_interval_tries_exact_coe_formulas() -> None:
     """Confidence tries follow exact Craft-of-Exile formulas across edge & normal cases."""
-    p = 250 / 161_600
+    p = 250 / 167_450
     step_cost = 1.0
     ci = compute_confidence_tries(p, step_cost)
     assert ci["tries_mean"] == pytest.approx(round(1.0 / p, 3))
@@ -340,7 +340,7 @@ def test_w03c_side_split_50_50_weighting_and_block_interaction(
     """`--side-split` applies exact 50/50 prefix-vs-suffix selection (0.001435 vs 0.001596)."""
     monkeypatch.setenv("POE2BRAIN_LANG", "en")
 
-    # Clean Ring Exalt for T1 Chaos Resistance (suffix, w=250; pw=69500, sw=87105)
+    # Clean Ring Exalt for T1 Chaos Resistance (suffix, w=250; pw=75500, sw=91950)
     argv_split = [
         "craft",
         "odds",
@@ -364,7 +364,7 @@ def test_w03c_side_split_50_50_weighting_and_block_interaction(
     assert data == json.loads(t_out)
 
     assert data["side_split"] is True
-    expected_split_p = 0.5 * (250 / 92_100)
+    expected_split_p = 0.5 * (250 / 91_950)
     assert data["hit_probability"] == pytest.approx(expected_split_p, abs=1e-6)
     assert data["tries_63"] == math.ceil(math.log(1.0 - 0.63212) / math.log1p(-expected_split_p))
     assert data["tries_80"] == math.ceil(math.log(0.20) / math.log1p(-expected_split_p))
@@ -381,8 +381,8 @@ def test_w03c_side_split_50_50_weighting_and_block_interaction(
     argv_suff_block = [*argv_split, "--block", "Fire Resistance", "--block", "Cold Resistance"]
     _, suff_out, _ = _run_fast(argv_suff_block, capsys)
     d_suff = json.loads(suff_out)
-    assert d_suff["blocked_hit_probability"] == pytest.approx(0.5 * (250 / 76_100), abs=1e-6)
-    assert d_suff["probability_gain_pct"] == round(16_000 / 76_100 * 100, 2)
+    assert d_suff["blocked_hit_probability"] == pytest.approx(0.5 * (250 / 75_950), abs=1e-6)
+    assert d_suff["probability_gain_pct"] == round(16_000 / 75_950 * 100, 2)
 
 
 def test_w03c_monte_carlo_emulator_deterministic_and_accurate(
