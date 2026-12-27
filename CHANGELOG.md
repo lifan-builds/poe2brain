@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.10.2](https://github.com/lifan-builds/poe2brain/compare/v0.10.1...v0.10.2) - 2026-12-26
+
+- **Game data (#71)** — Updated the passive tree and Trade2 catalog, with patch notes through PoE2 1.0.1 Hotfix 5. The base data still identifies client 1.0.0.5. Unique item searches exclude obsolete modifiers (#57). Two new support gems are searchable but lack native calculations.
+- **Build calculations (#71)** — Updated PoB2 to 0.28.1 for quest rewards, weapon sets and Spirit. Added PoB4Agents parity checks for class variants, multilingual rune imports, item grants and crafting limits.
+- **Local workbench (#72)** — Open a sample in one click or import a build without chat. Check realm, data and engine readiness, diagnose failures by weapon set, preview how one or more gear swaps affect DPS and EHP, then undo.
+- **Installation** — Updated the Homebrew and Scoop manifests to use the verified PyPI wheel from the previous release.
+
+**中文摘要** — 在 1.0.0.5 客户端数据基础上同步了 PoE2 1.0.1 热修 5 补丁说明、PoB2 0.28.1 和 PoB4Agents 兼容性用例，修复了暗金装备搜索混入旧词缀的问题。本地工作台可一键打开示例、检查环境、按武器组排查构筑失效原因，并可预览和撤销单件或组合换装，比较 DPS 与有效生命值。
+
 ## [0.10.1](https://github.com/lifan-builds/poe2brain/compare/v0.10.0...v0.10.1) - 2026-12-22
 
 - **Loot filters (#65)** — Changing price sources or cutoffs preserves strictness and theme. Crafting highlights use game data, build priorities and custom rules. Filters and their alert sounds are saved together after the preview succeeds.

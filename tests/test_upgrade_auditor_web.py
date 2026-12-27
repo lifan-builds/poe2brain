@@ -175,6 +175,9 @@ def test_auditor_graceful_fallback_on_network_failure_and_live_buyout_path(
     shared_pob_service: BuildService,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The CN realm bypasses live requests before the mocked transport is called.
+    monkeypatch.setenv("POE2_REALM", "international")
+
     def _boom_rates(_league: str) -> object:
         raise BrowserVerificationRequired(
             "https://poe.ninja/challenge",
@@ -489,6 +492,7 @@ def test_web_and_auditor_regressions_xss_lock_corrupted_blood_rejection_and_mcp_
     from poe2brain.mcp import _MCP_TOOL_REGISTRY
     from poe2brain.web_app import render_web_studio_html
 
+    monkeypatch.setenv("POE2_REALM", "international")
     studio_html = render_web_studio_html()
     assert "box.innerHTML" not in studio_html
     assert 'row.setAttribute("title", tip)' in studio_html

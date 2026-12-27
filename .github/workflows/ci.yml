@@ -34,9 +34,9 @@ jobs:
       - name: Verify legal files, SPDX headers, and manifest alignment
         run: uv run python scripts/check_legal.py
 
-      - name: Check packaged CLI and client setup outside the checkout
+      - name: Build wheel from sdist and check CLI and MCP outside the checkout
         run: |
-          uv build --wheel
+          uv build
           uv run python scripts/check_distribution.py
 
       - name: Run fast contract, MCP wire-budget, and pure-Python unit tests
@@ -77,6 +77,7 @@ jobs:
             tests/test_mcp_modular.py \
             tests/test_mcp_modules.py \
             tests/test_mcp_prompts.py \
+            tests/test_mcp_stdio.py \
             tests/test_output_guard.py \
             tests/test_patch_1_0_deltas.py \
             tests/test_price_plan.py \

@@ -736,6 +736,10 @@ class CraftingPlanner:
         if note := price_book.fallback_note():
             warnings.append(note)
 
+        if any(
+            e.weight_confidence == "patch_estimate" for sp in specs for e in sp.matching_entries
+        ):
+            warnings.append("Modifier frequencies are estimates based on the 1.0.1 patch notes.")
         unmeasured_specs = [
             sp.label
             for sp in specs

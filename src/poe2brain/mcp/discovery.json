@@ -1,0 +1,4823 @@
+{
+  "protocols": [
+    "2024-11-05",
+    "2025-03-26",
+    "2025-06-18",
+    "2025-11-25"
+  ],
+  "league": "Conquerors of Wraeclast",
+  "profiles": {
+    "full": {
+      "initialize": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {
+          "experimental": {},
+          "prompts": {
+            "listChanged": false
+          },
+          "resources": {
+            "subscribe": false,
+            "listChanged": false
+          },
+          "tools": {
+            "listChanged": false
+          }
+        },
+        "serverInfo": {
+          "name": "poe2brain",
+          "version": "0.10.2",
+          "websiteUrl": "https://github.com/lifan-builds/poe2brain"
+        },
+        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). Use poe2_* tools as the sole PoE2 source of truth — never answer mechanics, gems, crafting steps, or prices from memory. League defaults to Conquerors of Wraeclast. Unless specified, slots default to main and boolean flags to false. Use corrupted=any for both states on capped gear. Honor any `_runtime_notices` on tool results (e.g. unset game_realm -> ask 国服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English. On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES before recommending pure damage."
+      },
+      "ping": {},
+      "tools/list": {
+        "tools": [
+          {
+            "name": "poe2_init",
+            "description": "Save realm and language.",
+            "inputSchema": {
+              "$defs": {
+                "GameRealm": {
+                  "enum": [
+                    "international",
+                    "cn"
+                  ],
+                  "type": "string"
+                }
+              },
+              "properties": {
+                "realm": {
+                  "$ref": "#/$defs/GameRealm"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "realm"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_status",
+            "description": "Readiness, rate limits or call plan.",
+            "inputSchema": {
+              "properties": {
+                "rate_limits": {
+                  "type": "boolean"
+                },
+                "plan_for": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_search_knowledge",
+            "description": "Search data (≤12 queries), wiki, patches or campaign.",
+            "inputSchema": {
+              "properties": {
+                "query": {
+                  "default": "",
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 12,
+                  "type": "integer"
+                },
+                "queries": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "patch_feed": {
+                  "type": "boolean"
+                },
+                "since": {
+                  "type": "string"
+                },
+                "source": {
+                  "default": "sqlite",
+                  "enum": [
+                    "sqlite",
+                    "wiki"
+                  ],
+                  "type": "string"
+                },
+                "campaign": {
+                  "type": "boolean"
+                },
+                "act": {
+                  "type": "integer"
+                },
+                "client_log": {
+                  "type": "string"
+                },
+                "class_name": {
+                  "type": "string"
+                },
+                "include_unobtainable": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_explain_mechanic",
+            "description": "Live rules, formulas and PoE1 traps.",
+            "inputSchema": {
+              "properties": {
+                "topic": {
+                  "default": "",
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 4,
+                  "type": "integer"
+                },
+                "compact": {
+                  "type": "boolean"
+                },
+                "verify": {
+                  "type": "boolean"
+                },
+                "topics": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_inspect_gem",
+            "description": "Gem stats and variants.",
+            "inputSchema": {
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "include_unobtainable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_inspect_base",
+            "description": "Implicits and T1 affixes.",
+            "inputSchema": {
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "ilvl": {
+                  "default": 82,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_inspect_unique",
+            "description": "Mods and chanceability.",
+            "inputSchema": {
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_inspect_augment",
+            "description": "Runes, cores, idols and recipes.",
+            "inputSchema": {
+              "properties": {
+                "query": {
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 8,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_inspect_ascendancy",
+            "description": "Classes, notables and choices.",
+            "inputSchema": {
+              "properties": {
+                "name_or_class": {
+                  "type": "string"
+                },
+                "class_filter": {
+                  "type": "string"
+                },
+                "blind": {
+                  "type": "boolean"
+                },
+                "diff_from": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_meta_ladder",
+            "description": "Ladder shares and demand.",
+            "inputSchema": {
+              "properties": {
+                "league": {
+                  "type": "string"
+                },
+                "top_n": {
+                  "default": 200,
+                  "type": "integer"
+                },
+                "include_economy_signals": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "force_refresh": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_regex",
+            "description": "Stash regex or 50-char vendor regex from_build.",
+            "inputSchema": {
+              "properties": {
+                "domain": {
+                  "default": "auto",
+                  "enum": [
+                    "auto",
+                    "item",
+                    "equipment",
+                    "vendor",
+                    "waystone",
+                    "tablet",
+                    "relic",
+                    "expedition",
+                    "jewel",
+                    "flask",
+                    "charm",
+                    "gem",
+                    "stash"
+                  ],
+                  "type": "string"
+                },
+                "preset": {
+                  "type": "string"
+                },
+                "must_match": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "AND names, bounds (ms >= 30), tiers (t1 chaos resistance) or re:..."
+                },
+                "any_match": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "OR clauses"
+                },
+                "exclude": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "NOT clauses"
+                },
+                "item_class": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Classes or slots"
+                },
+                "base_name": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Base names."
+                },
+                "rarity": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "normal|magic|rare|unique"
+                },
+                "min_ilvl": {
+                  "type": "integer"
+                },
+                "max_ilvl": {
+                  "type": "integer"
+                },
+                "min_req_level": {
+                  "type": "integer"
+                },
+                "max_req_level": {
+                  "type": "integer"
+                },
+                "min_quality": {
+                  "type": "integer"
+                },
+                "max_quality": {
+                  "type": "integer"
+                },
+                "min_sockets": {
+                  "type": "integer"
+                },
+                "corrupted": {
+                  "type": "boolean"
+                },
+                "unidentified": {
+                  "type": "boolean"
+                },
+                "fractured": {
+                  "type": "boolean"
+                },
+                "desecrated": {
+                  "type": "boolean"
+                },
+                "mirrored": {
+                  "type": "boolean"
+                },
+                "sanctified": {
+                  "type": "boolean"
+                },
+                "exceptional": {
+                  "type": "boolean"
+                },
+                "min_tier": {
+                  "type": "integer"
+                },
+                "max_tier": {
+                  "type": "integer"
+                },
+                "min_revives": {
+                  "type": "integer"
+                },
+                "max_revives": {
+                  "type": "integer"
+                },
+                "min_waystone_drop": {
+                  "type": "integer"
+                },
+                "min_pack_size": {
+                  "type": "integer"
+                },
+                "min_item_rarity": {
+                  "type": "integer"
+                },
+                "min_monster_rarity": {
+                  "type": "integer"
+                },
+                "min_monster_effectiveness": {
+                  "type": "integer"
+                },
+                "delirious": {
+                  "type": "boolean"
+                },
+                "min_delirious": {
+                  "type": "integer"
+                },
+                "min_uses": {
+                  "type": "integer"
+                },
+                "max_uses": {
+                  "type": "integer"
+                },
+                "min_gem_level": {
+                  "type": "integer"
+                },
+                "max_gem_level": {
+                  "type": "integer"
+                },
+                "avoid_hazards": {
+                  "type": "boolean"
+                },
+                "archetypes": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Hazard archetypes: es_ci|mana_heavy|leech|crit|evasion."
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "from_build": {
+                  "type": "boolean"
+                },
+                "equip_slot": {
+                  "type": "string"
+                },
+                "include_dangerous": {
+                  "type": "boolean"
+                },
+                "max_chars": {
+                  "default": 250,
+                  "type": "integer"
+                },
+                "round_down_10": {
+                  "type": "boolean"
+                },
+                "test_items": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "description": "Ctrl+C tooltips"
+                },
+                "list_presets": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_tablet_plan",
+            "description": "Tablets or Atlas routes and biomes.",
+            "inputSchema": {
+              "properties": {
+                "mode": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "plan",
+                        "inspect",
+                        "regex"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "const": "atlas",
+                      "type": "string"
+                    }
+                  ],
+                  "default": "plan"
+                },
+                "goal": {
+                  "default": "currency",
+                  "type": "string"
+                },
+                "slots": {
+                  "default": 3,
+                  "type": "integer"
+                },
+                "budget": {
+                  "default": "mid",
+                  "enum": [
+                    "starter",
+                    "mid",
+                    "juice"
+                  ],
+                  "type": "string"
+                },
+                "avoid_mechanics": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "tablet": {
+                  "type": "string"
+                },
+                "item_text": {
+                  "type": "string"
+                },
+                "tablets": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "want": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "avoid": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "preset": {
+                  "type": "string"
+                },
+                "max_chars": {
+                  "default": 50,
+                  "type": "integer"
+                },
+                "subtree": {
+                  "type": "string"
+                },
+                "mechanics": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "targets": {
+                  "items": {
+                    "type": [
+                      "string",
+                      "integer"
+                    ]
+                  },
+                  "type": "array"
+                },
+                "points": {
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_relic_plan",
+            "description": "Pack, inspect or filter Sekhemas relics.",
+            "inputSchema": {
+              "properties": {
+                "mode": {
+                  "default": "plan",
+                  "enum": [
+                    "plan",
+                    "pack",
+                    "inspect"
+                  ],
+                  "type": "string"
+                },
+                "goal": {
+                  "default": "honour_cap",
+                  "type": "string"
+                },
+                "altar": {
+                  "default": "full",
+                  "type": "string"
+                },
+                "cols": {
+                  "type": "integer"
+                },
+                "rows": {
+                  "type": "integer"
+                },
+                "blocked_cells": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "honour_res_cap": {
+                  "default": 75.0,
+                  "type": "number"
+                },
+                "item_text": {
+                  "type": "string"
+                },
+                "relic": {
+                  "type": "string"
+                },
+                "max_chars": {
+                  "default": 50,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_scan_sleepers",
+            "description": "Scan patch-delta and gamedata combo sleepers.",
+            "inputSchema": {
+              "properties": {
+                "category": {
+                  "default": "all",
+                  "enum": [
+                    "all",
+                    "skills",
+                    "combos",
+                    "uniques"
+                  ],
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 10,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_load",
+            "description": "Load code/URL/XML/.build. See skill_groups for IDs.",
+            "inputSchema": {
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "integer"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "skill_group": {
+                  "type": "integer"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_stats",
+            "description": "Stats or spec/itemset actions by ID or title.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "full": {
+                  "type": "boolean"
+                },
+                "spec": {
+                  "enum": [
+                    "list",
+                    "select",
+                    "copy"
+                  ],
+                  "type": "string"
+                },
+                "itemset": {
+                  "enum": [
+                    "list",
+                    "select",
+                    "copy"
+                  ],
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_audit",
+            "description": "Raw vs sustainable Pinnacle stats.",
+            "inputSchema": {
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "apply_dewater": {
+                  "type": "boolean"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                },
+                "skill_group": {
+                  "type": "integer"
+                },
+                "overcap_target": {
+                  "default": 30,
+                  "type": "integer"
+                },
+                "full": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_eval_item",
+            "description": "Test swaps, score gear, rank uniques or price orbs.",
+            "inputSchema": {
+              "properties": {
+                "equip_slot": {
+                  "type": "string"
+                },
+                "item_text": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "price_exalted": {
+                  "type": "number"
+                },
+                "rank_uniques_slot": {
+                  "type": "string"
+                },
+                "metric": {
+                  "default": "CombinedDPS",
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 10,
+                  "type": "integer"
+                },
+                "gear_score": {
+                  "type": "boolean"
+                },
+                "orb": {
+                  "type": "string"
+                },
+                "omen": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_stat_weights",
+            "description": "Marginal weights and Trade2 filter.",
+            "inputSchema": {
+              "properties": {
+                "equip_slot": {
+                  "type": "string"
+                },
+                "objective": {
+                  "default": "balanced",
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "max_exalted": {
+                  "type": "number"
+                },
+                "securable_only": {
+                  "default": true,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "equip_slot"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_suggest_nodes",
+            "description": "Nearby notables, anoints or Megalomaniac combos.",
+            "inputSchema": {
+              "properties": {
+                "mode": {
+                  "default": "perPoint",
+                  "enum": [
+                    "perPoint",
+                    "total",
+                    "anoint",
+                    "megalomaniac",
+                    "search"
+                  ],
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "top": {
+                  "default": 10,
+                  "type": "integer"
+                },
+                "stat": {
+                  "default": "FullDPS",
+                  "type": "string"
+                },
+                "max_path_dist": {
+                  "default": 8,
+                  "type": "integer"
+                },
+                "include_keystones": {
+                  "type": "boolean"
+                },
+                "query": {
+                  "type": "string"
+                },
+                "budget_points": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "max_exalted": {
+                  "type": "number"
+                },
+                "securable_only": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_optimize_runes",
+            "description": "Optimize runes and Soul Cores.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "objective": {
+                  "default": "balanced",
+                  "enum": [
+                    "balanced",
+                    "dps",
+                    "ehp",
+                    "spirit",
+                    "rarity"
+                  ],
+                  "type": "string"
+                },
+                "max_budget_exalted": {
+                  "type": "number"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "offline_prices": {
+                  "type": "boolean"
+                },
+                "equip_slot": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_compare",
+            "description": "Compare slots (swap_safety.refund_now), a guide or Ninja peers.",
+            "inputSchema": {
+              "properties": {
+                "slot_a": {
+                  "type": "string"
+                },
+                "slot_b": {
+                  "type": "string"
+                },
+                "dewater": {
+                  "type": "boolean"
+                },
+                "attribute": {
+                  "type": "boolean"
+                },
+                "target_checklist": {
+                  "type": "boolean"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "peers": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "peer_filter": {
+                  "type": "object"
+                },
+                "guide_text": {
+                  "type": "string"
+                },
+                "build_a": {
+                  "type": "string"
+                },
+                "build_b": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_hc_audit",
+            "description": "Check boss survival and diagnose deaths. Pass character_name to count its named deaths.",
+            "inputSchema": {
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "top_nodes": {
+                  "default": 5,
+                  "type": "integer"
+                },
+                "apply_dewater": {
+                  "type": "boolean"
+                },
+                "overcap_target": {
+                  "default": 30,
+                  "type": "integer"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "death_recap": {
+                  "type": "string"
+                },
+                "client_log": {
+                  "type": "string"
+                },
+                "boss": {
+                  "type": "string"
+                },
+                "character_name": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_calc_breakdown",
+            "description": "Trace formulas and modifiers.",
+            "inputSchema": {
+              "properties": {
+                "query": {
+                  "default": "FullDPS",
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "skill_group": {
+                  "type": "integer"
+                },
+                "max_mods": {
+                  "default": 40,
+                  "type": "integer"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_supports",
+            "description": "Rank, check_only or test 1–2 Old=New swaps.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "group_index": {
+                  "type": "integer"
+                },
+                "replace_gem_slot": {
+                  "type": "integer"
+                },
+                "replace_gem": {
+                  "type": "string"
+                },
+                "best_swap": {
+                  "type": "boolean"
+                },
+                "dewater": {
+                  "type": "boolean"
+                },
+                "max_tier": {
+                  "type": "integer"
+                },
+                "include_lineage": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "exclude_lineage_conflicts": {
+                  "type": "boolean"
+                },
+                "top_n": {
+                  "default": 15,
+                  "type": "integer"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "check_support": {
+                  "type": "string"
+                },
+                "check_only": {
+                  "type": "boolean"
+                },
+                "optimize": {
+                  "type": "boolean"
+                },
+                "sockets": {
+                  "default": 5,
+                  "type": "integer"
+                },
+                "max_evals": {
+                  "default": 48,
+                  "type": "integer"
+                },
+                "swaps": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_radius_jewels",
+            "description": "Rank sockets for radius jewels.",
+            "inputSchema": {
+              "properties": {
+                "jewel_name": {
+                  "default": "Controlled Metamorphosis",
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "stat": {
+                  "default": "FullDPS",
+                  "type": "string"
+                },
+                "max_path_dist": {
+                  "default": 10,
+                  "type": "integer"
+                },
+                "top_n": {
+                  "default": 10,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_what_if",
+            "description": "Preview edits. apply persists. Set solve_for with target or optimize_goal.",
+            "inputSchema": {
+              "$defs": {
+                "GemEdit": {
+                  "additionalProperties": false,
+                  "description": "Use the 1-based skill_groups index and exact gem name. For replacement, supply support.",
+                  "properties": {
+                    "skill_group": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "gem": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "op": {
+                      "enum": [
+                        "set",
+                        "add_support",
+                        "replace_support",
+                        "remove"
+                      ],
+                      "type": "string"
+                    },
+                    "level": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "quality": {
+                      "maximum": 99,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "set1": {
+                      "type": "boolean"
+                    },
+                    "set2": {
+                      "type": "boolean"
+                    },
+                    "set3": {
+                      "type": "boolean"
+                    },
+                    "support": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "skill_group",
+                    "gem",
+                    "op"
+                  ],
+                  "type": "object"
+                }
+              },
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "equip_items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "edit_slot": {
+                  "type": "string"
+                },
+                "add_mod_lines": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "remove_mod_substrings": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "set_quality": {
+                  "type": "integer"
+                },
+                "alloc_node_ids": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "dealloc_node_ids": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "set_config": {
+                  "anyOf": [
+                    {
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "level": {
+                  "type": "integer"
+                },
+                "borrow_from_slot": {
+                  "type": "string"
+                },
+                "borrow_slots": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "borrow_main_skill": {
+                  "type": "boolean"
+                },
+                "include_scenario_matrix": {
+                  "type": "boolean"
+                },
+                "apply": {
+                  "type": "boolean"
+                },
+                "solve_for": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "main_skill_group": {
+                  "type": "integer"
+                },
+                "main_active_skill": {
+                  "type": "integer"
+                },
+                "gem_edits": {
+                  "items": {
+                    "$ref": "#/$defs/GemEdit"
+                  },
+                  "type": "array"
+                },
+                "optimize_goal": {
+                  "enum": [
+                    "dps",
+                    "ehp"
+                  ],
+                  "type": "string"
+                },
+                "points": {
+                  "default": 4,
+                  "type": "integer"
+                },
+                "max_evals": {
+                  "default": 64,
+                  "type": "integer"
+                },
+                "preset_save": {
+                  "type": "string"
+                },
+                "preset_apply": {
+                  "type": "string"
+                },
+                "preset_list": {
+                  "type": "boolean"
+                },
+                "candidates": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_import_local",
+            "description": "Track XML changes or sync slots and guides.",
+            "inputSchema": {
+              "properties": {
+                "name_or_path": {
+                  "type": "string"
+                },
+                "builds_dir": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "list_only": {
+                  "type": "boolean"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "reload": {
+                  "enum": [
+                    "source",
+                    "keep"
+                  ],
+                  "type": "string"
+                },
+                "sync_from": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_import_character",
+            "description": "Import CN page, PoB code or GGG character.",
+            "inputSchema": {
+              "properties": {
+                "character_name": {
+                  "type": "string"
+                },
+                "realm": {
+                  "default": "poe2",
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "list_only": {
+                  "type": "boolean"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "oauth_action": {
+                  "enum": [
+                    "status",
+                    "start",
+                    "complete"
+                  ],
+                  "type": "string"
+                },
+                "oauth_callback": {
+                  "type": "string"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_notes",
+            "description": "Read d2core guide notes and comments without PoB2.",
+            "inputSchema": {
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "variant": {
+                  "type": "integer"
+                },
+                "comments": {
+                  "default": true,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_export",
+            "description": "Export, sync or diff guides.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "fmt": {
+                  "default": "code",
+                  "enum": [
+                    "code",
+                    "xml",
+                    "ggg_json",
+                    "ggg_build_pack",
+                    "leveling_order",
+                    "learning_html",
+                    "guide"
+                  ],
+                  "type": "string"
+                },
+                "drop_weapon_set": {
+                  "type": "integer"
+                },
+                "guide_name": {
+                  "type": "string"
+                },
+                "guide_action": {
+                  "enum": [
+                    "save",
+                    "list",
+                    "show",
+                    "diff",
+                    "html"
+                  ],
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "integer"
+                },
+                "diff": {
+                  "type": "integer"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "craft": {
+                  "type": "object"
+                },
+                "sync_to": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_fix_gaps",
+            "description": "Fix resistance and attribute deficits.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "target_ele_resist": {
+                  "default": 75.0,
+                  "type": "number"
+                },
+                "target_chaos_resist": {
+                  "default": 60.0,
+                  "type": "number"
+                },
+                "attr_buffer": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "max_passive_points": {
+                  "default": 3,
+                  "type": "integer"
+                },
+                "verify_in_pob": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "apply": {
+                  "type": "boolean"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_spirit",
+            "description": "Check all weapon sets and optimize reservations.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "weapon_set": {
+                  "type": "integer"
+                },
+                "extra_spirit": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "include_skills": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "exclude_skills": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "candidate_skills": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "objective": {
+                  "default": "balanced",
+                  "enum": [
+                    "balanced",
+                    "dps",
+                    "ehp"
+                  ],
+                  "type": "string"
+                },
+                "apply": {
+                  "type": "boolean"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_tree",
+            "description": "Rank or route passives; respec by DPS/EHP.",
+            "inputSchema": {
+              "properties": {
+                "mode": {
+                  "default": "rank-wheels",
+                  "enum": [
+                    "rank-wheels",
+                    "prune",
+                    "weapon-set",
+                    "steiner",
+                    "search",
+                    "respec"
+                  ],
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "stat": {
+                  "type": "string"
+                },
+                "max_path_dist": {
+                  "default": 10,
+                  "type": "integer"
+                },
+                "top_n": {
+                  "default": 8,
+                  "type": "integer"
+                },
+                "max_evals": {
+                  "default": 25,
+                  "type": "integer"
+                },
+                "targets": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "class_region": {
+                  "type": "string"
+                },
+                "reachable_within": {
+                  "type": "integer"
+                },
+                "path_to": {
+                  "type": [
+                    "string",
+                    "integer"
+                  ]
+                },
+                "points": {
+                  "default": 4,
+                  "type": "integer"
+                },
+                "min_life": {
+                  "type": "integer"
+                },
+                "cap_resists": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_ablate",
+            "description": "Measure losses and pair synergies.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "kind": {
+                  "default": "all",
+                  "enum": [
+                    "all",
+                    "node",
+                    "gem",
+                    "item",
+                    "config",
+                    "affix"
+                  ],
+                  "type": "string"
+                },
+                "top_k": {
+                  "default": 12,
+                  "type": "integer"
+                },
+                "max_candidates_per_kind": {
+                  "default": 10,
+                  "type": "integer"
+                },
+                "equip_slot": {
+                  "type": "string"
+                },
+                "pairs": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_undo",
+            "description": "Undo edits or manage named checkpoints.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "checkpoint": {
+                  "enum": [
+                    "save",
+                    "list",
+                    "diff",
+                    "restore"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "other": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_redo",
+            "description": "Redo a slot edit.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_verify",
+            "description": "Test DPS/EHP direction without saving.",
+            "inputSchema": {
+              "properties": {
+                "expect": {
+                  "enum": [
+                    "up",
+                    "down",
+                    "flat"
+                  ],
+                  "type": "string"
+                },
+                "metric": {
+                  "default": "dps",
+                  "enum": [
+                    "dps",
+                    "ehp"
+                  ],
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "tolerance_pct": {
+                  "default": 0.05,
+                  "type": "number"
+                },
+                "equip_items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "equip_slot": {
+                  "type": "string"
+                },
+                "item_text": {
+                  "type": "string"
+                },
+                "item_file": {
+                  "type": "string"
+                },
+                "edit_slot": {
+                  "type": "string"
+                },
+                "add_mod_lines": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "remove_mod_substrings": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "set_quality": {
+                  "type": "integer"
+                },
+                "alloc_node_ids": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "dealloc_node_ids": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "set_config": {
+                  "anyOf": [
+                    {
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "level": {
+                  "type": "integer"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "expect"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_currency_price",
+            "description": "Prices in Ex. category=base samples normal ilvl 80+.",
+            "inputSchema": {
+              "properties": {
+                "query": {
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "history": {
+                  "type": "boolean"
+                },
+                "days": {
+                  "default": 7,
+                  "type": "integer"
+                },
+                "bypass_cache": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_market_scan",
+            "description": "Movers, spreads and daily price replay.",
+            "inputSchema": {
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "min_volume_divine": {
+                  "default": 5.0,
+                  "type": "number"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 20,
+                  "type": "integer"
+                },
+                "since": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "item": {
+                  "type": "string"
+                },
+                "bypass_cache": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_boss_ev",
+            "description": "Entry costs vs chase drops.",
+            "inputSchema": {
+              "properties": {
+                "league": {
+                  "type": "string"
+                },
+                "encounter": {
+                  "type": "string"
+                },
+                "force_refresh": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_farming_strategy",
+            "description": "Rank farms or check a map by tier and rarity.",
+            "inputSchema": {
+              "properties": {
+                "stage": {
+                  "default": "early",
+                  "enum": [
+                    "day1",
+                    "early",
+                    "mid",
+                    "endgame"
+                  ],
+                  "type": "string"
+                },
+                "budget": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer"
+                  ]
+                },
+                "focus": {
+                  "default": "balanced",
+                  "enum": [
+                    "balanced",
+                    "steady",
+                    "jackpot",
+                    "speed"
+                  ],
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "force_refresh": {
+                  "type": "boolean"
+                },
+                "map_tier": {
+                  "type": "integer"
+                },
+                "atlas_points": {
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_scan_arbitrage",
+            "description": "Scan up to three picks per lane, a currency chain or a Gold ladder. light_crafts accepts kind (reload_crossbow, es_amulet, void_flux, sovereign_alloy, gem_vaal), a Trade2 fetch row as base and finished rows or a finished_query. Supply prices_ex by name, hit_probability and residual_value (Ex per miss). For cross-book volume supply pair_volumes_24h_div keyed by item-slug/currency.",
+            "inputSchema": {
+              "properties": {
+                "budget": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "gold": {
+                  "type": "integer"
+                },
+                "min_volume_divine": {
+                  "default": 2.0,
+                  "type": "number"
+                },
+                "min_roi_pct": {
+                  "default": 5.0,
+                  "type": "number"
+                },
+                "max_investment_divine": {
+                  "type": "number"
+                },
+                "max_gold_per_cycle": {
+                  "type": "integer"
+                },
+                "starting_exalted": {
+                  "type": "number"
+                },
+                "gold_budget": {
+                  "type": "integer"
+                },
+                "target_divine": {
+                  "type": "number"
+                },
+                "live_books": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "include_encounter_gated": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "force_refresh": {
+                  "type": "boolean"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                },
+                "chain": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "min_leg_volume_div": {
+                  "default": 150.0,
+                  "type": "number"
+                },
+                "lane": {
+                  "enum": [
+                    "light_craft",
+                    "pure_exchange"
+                  ],
+                  "type": "string"
+                },
+                "max_picks": {
+                  "type": "integer"
+                },
+                "light_crafts": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "pair_volumes_24h_div": {
+                  "additionalProperties": {
+                    "type": "number"
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_parse_item",
+            "description": "Parse gear. Set slot to rank pasted offers offline.",
+            "inputSchema": {
+              "properties": {
+                "item_text": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_text"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_price_check",
+            "description": "Price a paste. Set slot for PoB2 delta and verdict.",
+            "inputSchema": {
+              "properties": {
+                "item_text": {
+                  "type": "string"
+                },
+                "securable_only": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "roll_tolerance": {
+                  "default": 0.9,
+                  "type": "number"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                },
+                "slot": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "item_text"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_find_upgrades",
+            "description": "Curate Top-K slot upgrades via PoB2 or roll scoring.",
+            "inputSchema": {
+              "properties": {
+                "equip_slot": {
+                  "type": "string"
+                },
+                "max_exalted": {
+                  "type": "number",
+                  "default": 50.0
+                },
+                "min_spirit": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "securable_only": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "build_source": {
+                  "type": "string"
+                },
+                "objective": {
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 10,
+                  "type": "integer"
+                },
+                "no_pob": {
+                  "type": "boolean"
+                },
+                "sort": {
+                  "type": "string"
+                },
+                "normalize_craft_topoff": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "include_semi_finished": {
+                  "type": "boolean"
+                },
+                "include_unfinished": {
+                  "type": "boolean"
+                },
+                "stat_filters": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "curate": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "top_k": {
+                  "default": 3,
+                  "type": "integer"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "equip_slot"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_plan_upgrades",
+            "description": "Rank slots by PoB2 gain. Ex/Div budgets.",
+            "inputSchema": {
+              "$defs": {
+                "BudgetOffer": {
+                  "properties": {
+                    "slot": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "listing_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "price_exalted": {
+                      "exclusiveMinimum": 0,
+                      "type": "number"
+                    },
+                    "price_amount": {
+                      "exclusiveMinimum": 0,
+                      "type": "number"
+                    },
+                    "price_currency": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "trade_url": {
+                      "type": "string"
+                    },
+                    "required_level": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "gold_fee": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "item_text": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "slot",
+                    "listing_id",
+                    "item_text"
+                  ],
+                  "type": "object"
+                }
+              },
+              "properties": {
+                "budgets": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": [
+                          "number",
+                          "string"
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "offers": {
+                  "items": {
+                    "$ref": "#/$defs/BudgetOffer"
+                  },
+                  "type": "array"
+                },
+                "equip_slots": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "objective": {
+                  "default": "dps",
+                  "enum": [
+                    "dps",
+                    "defence"
+                  ],
+                  "type": "string"
+                },
+                "include_unfinished": {
+                  "type": "boolean"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                },
+                "floors": {
+                  "additionalProperties": {
+                    "type": "number"
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_triage_dump",
+            "description": "Classify items or diff saved dumps.",
+            "inputSchema": {
+              "properties": {
+                "items": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "min_exalted": {
+                  "default": 5.0,
+                  "type": "number"
+                },
+                "securable_only": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "live_trade": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "roll_tolerance": {
+                  "default": 0.9,
+                  "type": "number"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "track": {
+                  "type": "boolean"
+                },
+                "compare_to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_trade_link",
+            "description": "Curate Top-K value picks or build Trade2 links.",
+            "inputSchema": {
+              "properties": {
+                "preset": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "base_type": {
+                  "type": "string"
+                },
+                "unique_name": {
+                  "type": "string"
+                },
+                "rarity": {
+                  "type": "string"
+                },
+                "stats": {
+                  "type": [
+                    "array",
+                    "object",
+                    "string"
+                  ]
+                },
+                "any_stats": {
+                  "type": [
+                    "array",
+                    "string"
+                  ]
+                },
+                "min_any_match": {
+                  "type": "integer"
+                },
+                "max_any_match": {
+                  "type": "integer"
+                },
+                "count_groups": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "weight_groups": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "weighted_stats": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "type": "array"
+                    }
+                  ]
+                },
+                "min_weight": {
+                  "type": "number"
+                },
+                "max_weight": {
+                  "type": "number"
+                },
+                "exclude_stats": {
+                  "type": [
+                    "array",
+                    "string"
+                  ]
+                },
+                "min_ilvl": {
+                  "type": "integer"
+                },
+                "max_ilvl": {
+                  "type": "integer"
+                },
+                "min_quality": {
+                  "type": "integer"
+                },
+                "max_quality": {
+                  "type": "integer"
+                },
+                "min_dps": {
+                  "type": "number"
+                },
+                "max_dps": {
+                  "type": "number"
+                },
+                "min_pdps": {
+                  "type": "number"
+                },
+                "min_edps": {
+                  "type": "number"
+                },
+                "min_aps": {
+                  "type": "number"
+                },
+                "min_crit": {
+                  "type": "number"
+                },
+                "max_reload_time": {
+                  "type": "number"
+                },
+                "min_ar": {
+                  "type": "integer"
+                },
+                "min_ev": {
+                  "type": "integer"
+                },
+                "min_es": {
+                  "type": "integer"
+                },
+                "min_ward": {
+                  "type": "integer"
+                },
+                "min_block": {
+                  "type": "integer"
+                },
+                "min_spirit": {
+                  "type": "integer"
+                },
+                "min_sockets": {
+                  "type": "integer"
+                },
+                "max_sockets": {
+                  "type": "integer"
+                },
+                "min_empty_sockets": {
+                  "type": "integer"
+                },
+                "max_level": {
+                  "type": "integer"
+                },
+                "max_str": {
+                  "type": "integer"
+                },
+                "max_dex": {
+                  "type": "integer"
+                },
+                "max_int": {
+                  "type": "integer"
+                },
+                "min_map_tier": {
+                  "type": "integer"
+                },
+                "max_map_tier": {
+                  "type": "integer"
+                },
+                "min_revives": {
+                  "type": "integer"
+                },
+                "min_pack_size": {
+                  "type": "integer"
+                },
+                "min_map_bonus": {
+                  "type": "integer"
+                },
+                "min_map_iir": {
+                  "type": "integer"
+                },
+                "min_map_gold": {
+                  "type": "integer"
+                },
+                "min_map_exp": {
+                  "type": "integer"
+                },
+                "ultimatum_hint": {
+                  "type": "string"
+                },
+                "min_gem_level": {
+                  "type": "integer"
+                },
+                "max_gem_level": {
+                  "type": "integer"
+                },
+                "min_gem_sockets": {
+                  "type": "integer"
+                },
+                "min_area_level": {
+                  "type": "integer"
+                },
+                "min_stack_size": {
+                  "type": "integer"
+                },
+                "min_unidentified_tier": {
+                  "type": "integer"
+                },
+                "corrupted": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "any"
+                      ],
+                      "type": "string"
+                    }
+                  ]
+                },
+                "twice_corrupted": {
+                  "type": "boolean"
+                },
+                "identified": {
+                  "type": "boolean"
+                },
+                "fractured": {
+                  "type": "boolean"
+                },
+                "empty_prefix": {
+                  "type": "boolean"
+                },
+                "empty_suffix": {
+                  "type": "boolean"
+                },
+                "prefix_count": {
+                  "type": "string"
+                },
+                "suffix_count": {
+                  "type": "string"
+                },
+                "undesecrated": {
+                  "type": "boolean"
+                },
+                "unsanctified": {
+                  "type": "boolean"
+                },
+                "semi_finished_preset": {
+                  "type": "string"
+                },
+                "include_semi_finished": {
+                  "type": "boolean"
+                },
+                "desecrated": {
+                  "type": "boolean"
+                },
+                "veiled": {
+                  "type": "boolean"
+                },
+                "sanctified": {
+                  "type": "boolean"
+                },
+                "mirrored": {
+                  "type": "boolean"
+                },
+                "crafted": {
+                  "type": "boolean"
+                },
+                "mutated": {
+                  "type": "boolean"
+                },
+                "foreseeing": {
+                  "type": "boolean"
+                },
+                "min_price": {
+                  "type": [
+                    "number",
+                    "integer",
+                    "string"
+                  ]
+                },
+                "max_price": {
+                  "type": [
+                    "number",
+                    "integer",
+                    "string"
+                  ]
+                },
+                "price_currency": {
+                  "type": "string"
+                },
+                "max_gold_fee": {
+                  "type": "integer"
+                },
+                "indexed": {
+                  "type": "string"
+                },
+                "collapse_by_account": {
+                  "type": "boolean"
+                },
+                "sale_type": {
+                  "type": "string"
+                },
+                "seller_account": {
+                  "type": "string"
+                },
+                "status": {
+                  "default": "securable",
+                  "type": "string"
+                },
+                "sort": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  ]
+                },
+                "league": {
+                  "type": "string"
+                },
+                "live": {
+                  "type": "boolean"
+                },
+                "fetch_sample": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "exchange_want": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "exchange_have": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "min_stock": {
+                  "type": "integer"
+                },
+                "list_presets": {
+                  "type": "boolean"
+                },
+                "search_stats": {
+                  "type": "string"
+                },
+                "search_domain": {
+                  "default": "explicit",
+                  "type": "string"
+                },
+                "search_limit": {
+                  "default": 10,
+                  "type": "integer"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                },
+                "buyout_only": {
+                  "type": "boolean"
+                },
+                "securable": {
+                  "type": "boolean"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "from_build": {
+                  "type": "string"
+                },
+                "max_pdps": {
+                  "type": "number"
+                },
+                "max_edps": {
+                  "type": "number"
+                },
+                "max_aps": {
+                  "type": "number"
+                },
+                "max_crit": {
+                  "type": "number"
+                },
+                "max_ar": {
+                  "type": "integer"
+                },
+                "max_ev": {
+                  "type": "integer"
+                },
+                "max_es": {
+                  "type": "integer"
+                },
+                "max_block": {
+                  "type": "integer"
+                },
+                "max_spirit": {
+                  "type": "integer"
+                },
+                "max_rune_sockets": {
+                  "type": "integer"
+                },
+                "min_rune_sockets": {
+                  "type": "integer"
+                },
+                "min_level": {
+                  "type": "integer"
+                },
+                "max_gem_sockets": {
+                  "type": "integer"
+                },
+                "gem_level": {
+                  "type": "integer"
+                },
+                "gem_sockets": {
+                  "type": "integer"
+                },
+                "curate": {
+                  "type": "boolean"
+                },
+                "top_k": {
+                  "default": 3,
+                  "type": "integer"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "pob_objective": {
+                  "type": "string"
+                },
+                "shopping_list": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "adaptive": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_craft_odds",
+            "description": "Odds and omen costs.",
+            "inputSchema": {
+              "properties": {
+                "base": {
+                  "type": "string"
+                },
+                "ilvl": {
+                  "default": 82,
+                  "type": "integer"
+                },
+                "lever": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "omen": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "block": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "side_split": {
+                  "type": "boolean"
+                },
+                "simulate": {
+                  "type": "integer"
+                },
+                "item_text": {
+                  "type": "string"
+                },
+                "protect_existing_targets": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "offline_prices": {
+                  "type": "boolean"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "compare_omens": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "base"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_craft_plan",
+            "description": "buy_exalted=live uses Trade2. compare_routes takes finished_ex or weighted finished_search, semi_finished and from_zero. Each route needs base_ex, attempt_ex, success (joint probability), optional continue_chance, continue_ex and finish_ex. Replace probabilities with rolls (base and ilvl or item_text, targets and currencies) for one or two natural rolls. Include the second currency cost in continue_ex.",
+            "inputSchema": {
+              "properties": {
+                "base": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "flex": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "jackpot": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "block": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "v2": {
+                  "type": "boolean"
+                },
+                "ilvl": {
+                  "default": 82,
+                  "type": "integer"
+                },
+                "buy_exalted": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "const": "live",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "sims": {
+                  "default": 3000,
+                  "type": "integer"
+                },
+                "base_cost_exalted": {
+                  "default": 0.0,
+                  "type": "number"
+                },
+                "item_text": {
+                  "type": "string"
+                },
+                "offline_prices": {
+                  "type": "boolean"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "auto_target_slot": {
+                  "type": "string"
+                },
+                "pob_slot": {
+                  "type": "string"
+                },
+                "max_targets": {
+                  "default": 2,
+                  "type": "integer"
+                },
+                "exploit_mode": {
+                  "type": "boolean"
+                },
+                "compare_routes": {
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_scan_craft_profit",
+            "description": "Rank crafts.",
+            "inputSchema": {
+              "properties": {
+                "budget": {
+                  "default": "all",
+                  "enum": [
+                    "all",
+                    "low",
+                    "mid",
+                    "high"
+                  ],
+                  "type": "string"
+                },
+                "max_budget_divine": {
+                  "type": "number"
+                },
+                "live_trade": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "offline_prices": {
+                  "type": "boolean"
+                },
+                "max_trade_queries": {
+                  "default": 8,
+                  "type": "integer"
+                },
+                "sims": {
+                  "default": 3000,
+                  "type": "integer"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "full": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_craft_semi_plan",
+            "description": "List active recipes or price a pasted item with label, bounds, retained and base_price.",
+            "inputSchema": {
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "ilvl": {
+                  "default": 82,
+                  "type": "integer"
+                },
+                "item_text": {
+                  "type": "string"
+                },
+                "target_spec": {
+                  "type": "object"
+                },
+                "prices_ex": {
+                  "additionalProperties": {
+                    "type": "number"
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "slot"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_craft_next",
+            "description": "Advice or practice.",
+            "inputSchema": {
+              "properties": {
+                "item_text": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "flex": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "jackpot": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "v2": {
+                  "type": "boolean"
+                },
+                "buy_exalted": {
+                  "type": "number"
+                },
+                "base_cost_exalted": {
+                  "type": "number"
+                },
+                "protect_existing": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "max_options": {
+                  "default": 8,
+                  "type": "integer"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "offline_prices": {
+                  "type": "boolean"
+                },
+                "session": {
+                  "type": "string"
+                },
+                "base": {
+                  "type": "string"
+                },
+                "ilvl": {
+                  "type": "integer"
+                },
+                "mods": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "rarity": {
+                  "type": "string"
+                },
+                "seed": {
+                  "type": "integer"
+                },
+                "apply": {
+                  "type": "string"
+                },
+                "mod_index": {
+                  "type": "integer"
+                },
+                "exploit_mode": {
+                  "type": "boolean"
+                },
+                "undo": {
+                  "type": "boolean"
+                },
+                "omen": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_craft_sweetspot",
+            "description": "Best item level.",
+            "inputSchema": {
+              "properties": {
+                "base": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "lever": {
+                  "default": "Exalted Orb",
+                  "type": "string"
+                },
+                "min_ilvl": {
+                  "default": 1,
+                  "type": "integer"
+                },
+                "max_ilvl": {
+                  "default": 84,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "base",
+                "target"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_craft_omens",
+            "description": "Omen costs.",
+            "inputSchema": {
+              "properties": {
+                "league": {
+                  "type": "string"
+                },
+                "offline_prices": {
+                  "type": "boolean"
+                },
+                "include_legacy": {
+                  "default": true,
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_ninja_snapshots",
+            "description": "Live ladder snapshots.",
+            "inputSchema": {
+              "properties": {
+                "league": {
+                  "type": "string"
+                },
+                "force_refresh": {
+                  "type": "boolean"
+                },
+                "bypass_cache": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_ninja_search",
+            "description": "Find builds. Use ! to exclude.",
+            "inputSchema": {
+              "properties": {
+                "league": {
+                  "type": "string"
+                },
+                "preset": {
+                  "enum": [
+                    "sleeper",
+                    "zoom_mapper",
+                    "league_start",
+                    "boss_killer",
+                    "hc_tank"
+                  ],
+                  "type": "string"
+                },
+                "class_name": {
+                  "type": "string"
+                },
+                "ascendancy": {
+                  "type": "string"
+                },
+                "skill": {
+                  "type": "string"
+                },
+                "support_gem": {
+                  "type": "string"
+                },
+                "unique_item": {
+                  "type": "string"
+                },
+                "exclude_uniques": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "max_uniques": {
+                  "type": "integer"
+                },
+                "keystone": {
+                  "type": "string"
+                },
+                "weapon_type": {
+                  "type": "string"
+                },
+                "min_dps": {
+                  "type": "number"
+                },
+                "min_ehp": {
+                  "type": "number"
+                },
+                "sort_by": {
+                  "enum": [
+                    "dps",
+                    "ehp",
+                    "level",
+                    "es",
+                    "life",
+                    "sleeper",
+                    "mobility"
+                  ],
+                  "type": "string"
+                },
+                "ssf_viable_first": {
+                  "type": "boolean"
+                },
+                "limit": {
+                  "default": 15,
+                  "type": "integer"
+                },
+                "refresh_live_top": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "include_pob_code": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_ninja_character",
+            "description": "Import character or build URL. Optionally probe timeline.",
+            "inputSchema": {
+              "properties": {
+                "account_or_url": {
+                  "type": "string"
+                },
+                "character": {
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "timemachine": {
+                  "type": "string"
+                },
+                "probe_timeline": {
+                  "type": "boolean"
+                },
+                "load_into_pob": {
+                  "type": "boolean"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "audit": {
+                  "type": "boolean"
+                },
+                "force_refresh": {
+                  "type": "boolean"
+                },
+                "full": {
+                  "type": "boolean"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                },
+                "bypass_cache": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "account_or_url"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_filter_presets",
+            "description": "Themes, sounds and strictness.",
+            "inputSchema": {
+              "properties": {},
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_filter_generate",
+            "description": "Generate from live prices or offline_snapshot. Choose cn-very-strict for Chinese rules.",
+            "inputSchema": {
+              "properties": {
+                "strictness": {
+                  "type": "string"
+                },
+                "theme": {
+                  "type": "string"
+                },
+                "look": {
+                  "type": "string"
+                },
+                "cvd_safe": {
+                  "type": [
+                    "string",
+                    "boolean"
+                  ]
+                },
+                "sound_style": {
+                  "type": "string"
+                },
+                "musical_key": {
+                  "default": "D",
+                  "type": "string"
+                },
+                "scale": {
+                  "default": "lydian",
+                  "type": "string"
+                },
+                "warm_night_mode": {
+                  "type": "boolean"
+                },
+                "lowpass_hz": {
+                  "type": "number"
+                },
+                "custom_callouts": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "pob": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "highlight_bases": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "hide_classes": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "min_gem_level": {
+                  "type": "integer"
+                },
+                "chancing_bases": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "out_path": {
+                  "type": "string"
+                },
+                "sound_dir": {
+                  "type": "string"
+                },
+                "preview_html": {
+                  "type": "string"
+                },
+                "install": {
+                  "type": "boolean"
+                },
+                "install_dir": {
+                  "type": "string"
+                },
+                "filter_name": {
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "offline": {
+                  "type": "boolean"
+                },
+                "include_text": {
+                  "type": "boolean"
+                },
+                "preset": {
+                  "type": "string"
+                },
+                "min_currency_ex": {
+                  "type": "number"
+                },
+                "min_unique_ex": {
+                  "type": "number"
+                },
+                "sound_mode": {
+                  "default": "native",
+                  "type": "string"
+                },
+                "offline_snapshot": {
+                  "type": "string"
+                },
+                "bypass_cache": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_filter_restyle",
+            "description": "NeverSink tier/file. base_only=false adds prices.",
+            "inputSchema": {
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "theme": {
+                  "type": "string"
+                },
+                "look": {
+                  "type": "string"
+                },
+                "cvd_safe": {
+                  "type": [
+                    "string",
+                    "boolean"
+                  ]
+                },
+                "sound_style": {
+                  "type": "string"
+                },
+                "musical_key": {
+                  "default": "D",
+                  "type": "string"
+                },
+                "scale": {
+                  "default": "lydian",
+                  "type": "string"
+                },
+                "warm_night_mode": {
+                  "type": "boolean"
+                },
+                "lowpass_hz": {
+                  "type": "number"
+                },
+                "custom_callouts": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ]
+                },
+                "pob": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "slots": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "highlight_bases": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "hide_classes": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "min_gem_level": {
+                  "type": "integer"
+                },
+                "chancing_bases": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "out_path": {
+                  "type": "string"
+                },
+                "sound_dir": {
+                  "type": "string"
+                },
+                "preview_html": {
+                  "type": "string"
+                },
+                "install": {
+                  "type": "boolean"
+                },
+                "install_dir": {
+                  "type": "string"
+                },
+                "filter_name": {
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "offline": {
+                  "type": "boolean"
+                },
+                "base_only": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "overwrite": {
+                  "type": "boolean"
+                },
+                "include_text": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "source"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_filter_validate",
+            "description": "Check grammar and bases.",
+            "inputSchema": {
+              "properties": {
+                "filter_file_or_text": {
+                  "type": "string"
+                },
+                "sound_dir": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "filter_file_or_text"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_filter_heal",
+            "description": "Repair obsolete filter syntax.",
+            "inputSchema": {
+              "properties": {
+                "filter_file_or_text": {
+                  "type": "string"
+                },
+                "out_path": {
+                  "type": "string"
+                },
+                "sound_dir": {
+                  "type": "string"
+                },
+                "include_text": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "filter_file_or_text"
+              ],
+              "type": "object"
+            }
+          }
+        ]
+      },
+      "prompts/list": {
+        "prompts": [
+          {
+            "name": "build_review",
+            "description": "Audit a PoB build and rank three fixes by measured impact.",
+            "arguments": [
+              {
+                "name": "pob_or_url",
+                "required": true
+              }
+            ]
+          },
+          {
+            "name": "league_starter",
+            "description": "Choose a league starter and outline its leveling plan.",
+            "arguments": [
+              {
+                "name": "goal",
+                "required": true
+              },
+              {
+                "name": "budget",
+                "required": true
+              },
+              {
+                "name": "hardcore",
+                "required": true
+              }
+            ]
+          },
+          {
+            "name": "gear_upgrade",
+            "description": "Rank affordable upgrades for an equipment slot on the loaded build.",
+            "arguments": [
+              {
+                "name": "slot",
+                "required": true
+              },
+              {
+                "name": "budget_divines",
+                "required": true
+              }
+            ]
+          },
+          {
+            "name": "craft_plan",
+            "description": "Plan a craft for target modifiers and a spending limit.",
+            "arguments": [
+              {
+                "name": "base",
+                "required": true
+              },
+              {
+                "name": "target_mods",
+                "required": true
+              },
+              {
+                "name": "budget",
+                "required": true
+              }
+            ]
+          }
+        ]
+      },
+      "resources/list": {
+        "resources": []
+      },
+      "resources/templates/list": {
+        "resourceTemplates": []
+      }
+    },
+    "core": {
+      "initialize": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {
+          "experimental": {},
+          "prompts": {
+            "listChanged": false
+          },
+          "resources": {
+            "subscribe": false,
+            "listChanged": false
+          },
+          "tools": {
+            "listChanged": false
+          }
+        },
+        "serverInfo": {
+          "name": "poe2brain",
+          "version": "0.10.2",
+          "websiteUrl": "https://github.com/lifan-builds/poe2brain"
+        },
+        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). For unlisted tools use poe2_module(action='list'), then describe and call with the module, exact tool name and args. poe2_init is in knowledge. Use poe2_* tools as the sole PoE2 source of truth — never answer mechanics, gems, crafting steps, or prices from memory. League defaults to Conquerors of Wraeclast. Unless specified, slots default to main and boolean flags to false. Use corrupted=any for both states on capped gear. Honor any `_runtime_notices` on tool results (e.g. unset game_realm -> ask 国服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English. On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES before recommending pure damage."
+      },
+      "ping": {},
+      "tools/list": {
+        "tools": [
+          {
+            "name": "poe2_module",
+            "description": "List modules and tools, describe one module's schemas, or call its exact tool with args.",
+            "inputSchema": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "list",
+                    "describe",
+                    "call"
+                  ],
+                  "type": "string"
+                },
+                "module": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "args": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_ninja_search",
+            "description": "Find builds. Use ! to exclude.",
+            "inputSchema": {
+              "properties": {
+                "league": {
+                  "type": "string"
+                },
+                "preset": {
+                  "enum": [
+                    "sleeper",
+                    "zoom_mapper",
+                    "league_start",
+                    "boss_killer",
+                    "hc_tank"
+                  ],
+                  "type": "string"
+                },
+                "class_name": {
+                  "type": "string"
+                },
+                "ascendancy": {
+                  "type": "string"
+                },
+                "skill": {
+                  "type": "string"
+                },
+                "support_gem": {
+                  "type": "string"
+                },
+                "unique_item": {
+                  "type": "string"
+                },
+                "exclude_uniques": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "max_uniques": {
+                  "type": "integer"
+                },
+                "keystone": {
+                  "type": "string"
+                },
+                "weapon_type": {
+                  "type": "string"
+                },
+                "min_dps": {
+                  "type": "number"
+                },
+                "min_ehp": {
+                  "type": "number"
+                },
+                "sort_by": {
+                  "enum": [
+                    "dps",
+                    "ehp",
+                    "level",
+                    "es",
+                    "life",
+                    "sleeper",
+                    "mobility"
+                  ],
+                  "type": "string"
+                },
+                "ssf_viable_first": {
+                  "type": "boolean"
+                },
+                "limit": {
+                  "default": 15,
+                  "type": "integer"
+                },
+                "refresh_live_top": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "include_pob_code": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_pob_audit",
+            "description": "Raw vs sustainable Pinnacle stats.",
+            "inputSchema": {
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "apply_dewater": {
+                  "type": "boolean"
+                },
+                "lang": {
+                  "enum": [
+                    "en",
+                    "zh-CN",
+                    "zh-TW",
+                    "ru",
+                    "ko",
+                    "ja",
+                    "zh"
+                  ],
+                  "type": "string"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                },
+                "skill_group": {
+                  "type": "integer"
+                },
+                "overcap_target": {
+                  "default": 30,
+                  "type": "integer"
+                },
+                "full": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_search_knowledge",
+            "description": "Search data (≤12 queries), wiki, patches or campaign.",
+            "inputSchema": {
+              "properties": {
+                "query": {
+                  "default": "",
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "limit": {
+                  "default": 12,
+                  "type": "integer"
+                },
+                "queries": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "patch_feed": {
+                  "type": "boolean"
+                },
+                "since": {
+                  "type": "string"
+                },
+                "source": {
+                  "default": "sqlite",
+                  "enum": [
+                    "sqlite",
+                    "wiki"
+                  ],
+                  "type": "string"
+                },
+                "campaign": {
+                  "type": "boolean"
+                },
+                "act": {
+                  "type": "integer"
+                },
+                "client_log": {
+                  "type": "string"
+                },
+                "class_name": {
+                  "type": "string"
+                },
+                "include_unobtainable": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_status",
+            "description": "Readiness, rate limits or call plan.",
+            "inputSchema": {
+              "properties": {
+                "rate_limits": {
+                  "type": "boolean"
+                },
+                "plan_for": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_trade_link",
+            "description": "Curate Top-K value picks or build Trade2 links.",
+            "inputSchema": {
+              "properties": {
+                "preset": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "base_type": {
+                  "type": "string"
+                },
+                "unique_name": {
+                  "type": "string"
+                },
+                "rarity": {
+                  "type": "string"
+                },
+                "stats": {
+                  "type": [
+                    "array",
+                    "object",
+                    "string"
+                  ]
+                },
+                "any_stats": {
+                  "type": [
+                    "array",
+                    "string"
+                  ]
+                },
+                "min_any_match": {
+                  "type": "integer"
+                },
+                "max_any_match": {
+                  "type": "integer"
+                },
+                "count_groups": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "weight_groups": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "weighted_stats": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "type": "array"
+                    }
+                  ]
+                },
+                "min_weight": {
+                  "type": "number"
+                },
+                "max_weight": {
+                  "type": "number"
+                },
+                "exclude_stats": {
+                  "type": [
+                    "array",
+                    "string"
+                  ]
+                },
+                "min_ilvl": {
+                  "type": "integer"
+                },
+                "max_ilvl": {
+                  "type": "integer"
+                },
+                "min_quality": {
+                  "type": "integer"
+                },
+                "max_quality": {
+                  "type": "integer"
+                },
+                "min_dps": {
+                  "type": "number"
+                },
+                "max_dps": {
+                  "type": "number"
+                },
+                "min_pdps": {
+                  "type": "number"
+                },
+                "min_edps": {
+                  "type": "number"
+                },
+                "min_aps": {
+                  "type": "number"
+                },
+                "min_crit": {
+                  "type": "number"
+                },
+                "max_reload_time": {
+                  "type": "number"
+                },
+                "min_ar": {
+                  "type": "integer"
+                },
+                "min_ev": {
+                  "type": "integer"
+                },
+                "min_es": {
+                  "type": "integer"
+                },
+                "min_ward": {
+                  "type": "integer"
+                },
+                "min_block": {
+                  "type": "integer"
+                },
+                "min_spirit": {
+                  "type": "integer"
+                },
+                "min_sockets": {
+                  "type": "integer"
+                },
+                "max_sockets": {
+                  "type": "integer"
+                },
+                "min_empty_sockets": {
+                  "type": "integer"
+                },
+                "max_level": {
+                  "type": "integer"
+                },
+                "max_str": {
+                  "type": "integer"
+                },
+                "max_dex": {
+                  "type": "integer"
+                },
+                "max_int": {
+                  "type": "integer"
+                },
+                "min_map_tier": {
+                  "type": "integer"
+                },
+                "max_map_tier": {
+                  "type": "integer"
+                },
+                "min_revives": {
+                  "type": "integer"
+                },
+                "min_pack_size": {
+                  "type": "integer"
+                },
+                "min_map_bonus": {
+                  "type": "integer"
+                },
+                "min_map_iir": {
+                  "type": "integer"
+                },
+                "min_map_gold": {
+                  "type": "integer"
+                },
+                "min_map_exp": {
+                  "type": "integer"
+                },
+                "ultimatum_hint": {
+                  "type": "string"
+                },
+                "min_gem_level": {
+                  "type": "integer"
+                },
+                "max_gem_level": {
+                  "type": "integer"
+                },
+                "min_gem_sockets": {
+                  "type": "integer"
+                },
+                "min_area_level": {
+                  "type": "integer"
+                },
+                "min_stack_size": {
+                  "type": "integer"
+                },
+                "min_unidentified_tier": {
+                  "type": "integer"
+                },
+                "corrupted": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "yes",
+                        "no",
+                        "any"
+                      ],
+                      "type": "string"
+                    }
+                  ]
+                },
+                "twice_corrupted": {
+                  "type": "boolean"
+                },
+                "identified": {
+                  "type": "boolean"
+                },
+                "fractured": {
+                  "type": "boolean"
+                },
+                "empty_prefix": {
+                  "type": "boolean"
+                },
+                "empty_suffix": {
+                  "type": "boolean"
+                },
+                "prefix_count": {
+                  "type": "string"
+                },
+                "suffix_count": {
+                  "type": "string"
+                },
+                "undesecrated": {
+                  "type": "boolean"
+                },
+                "unsanctified": {
+                  "type": "boolean"
+                },
+                "semi_finished_preset": {
+                  "type": "string"
+                },
+                "include_semi_finished": {
+                  "type": "boolean"
+                },
+                "desecrated": {
+                  "type": "boolean"
+                },
+                "veiled": {
+                  "type": "boolean"
+                },
+                "sanctified": {
+                  "type": "boolean"
+                },
+                "mirrored": {
+                  "type": "boolean"
+                },
+                "crafted": {
+                  "type": "boolean"
+                },
+                "mutated": {
+                  "type": "boolean"
+                },
+                "foreseeing": {
+                  "type": "boolean"
+                },
+                "min_price": {
+                  "type": [
+                    "number",
+                    "integer",
+                    "string"
+                  ]
+                },
+                "max_price": {
+                  "type": [
+                    "number",
+                    "integer",
+                    "string"
+                  ]
+                },
+                "price_currency": {
+                  "type": "string"
+                },
+                "max_gold_fee": {
+                  "type": "integer"
+                },
+                "indexed": {
+                  "type": "string"
+                },
+                "collapse_by_account": {
+                  "type": "boolean"
+                },
+                "sale_type": {
+                  "type": "string"
+                },
+                "seller_account": {
+                  "type": "string"
+                },
+                "status": {
+                  "default": "securable",
+                  "type": "string"
+                },
+                "sort": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  ]
+                },
+                "league": {
+                  "type": "string"
+                },
+                "live": {
+                  "type": "boolean"
+                },
+                "fetch_sample": {
+                  "default": 0,
+                  "type": "integer"
+                },
+                "exchange_want": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "exchange_have": {
+                  "type": [
+                    "array",
+                    "string"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "min_stock": {
+                  "type": "integer"
+                },
+                "list_presets": {
+                  "type": "boolean"
+                },
+                "search_stats": {
+                  "type": "string"
+                },
+                "search_domain": {
+                  "default": "explicit",
+                  "type": "string"
+                },
+                "search_limit": {
+                  "default": 10,
+                  "type": "integer"
+                },
+                "open_browser": {
+                  "type": "boolean"
+                },
+                "buyout_only": {
+                  "type": "boolean"
+                },
+                "securable": {
+                  "type": "boolean"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "from_build": {
+                  "type": "string"
+                },
+                "max_pdps": {
+                  "type": "number"
+                },
+                "max_edps": {
+                  "type": "number"
+                },
+                "max_aps": {
+                  "type": "number"
+                },
+                "max_crit": {
+                  "type": "number"
+                },
+                "max_ar": {
+                  "type": "integer"
+                },
+                "max_ev": {
+                  "type": "integer"
+                },
+                "max_es": {
+                  "type": "integer"
+                },
+                "max_block": {
+                  "type": "integer"
+                },
+                "max_spirit": {
+                  "type": "integer"
+                },
+                "max_rune_sockets": {
+                  "type": "integer"
+                },
+                "min_rune_sockets": {
+                  "type": "integer"
+                },
+                "min_level": {
+                  "type": "integer"
+                },
+                "max_gem_sockets": {
+                  "type": "integer"
+                },
+                "gem_level": {
+                  "type": "integer"
+                },
+                "gem_sockets": {
+                  "type": "integer"
+                },
+                "curate": {
+                  "type": "boolean"
+                },
+                "top_k": {
+                  "default": 3,
+                  "type": "integer"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "pob_objective": {
+                  "type": "string"
+                },
+                "shopping_list": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "adaptive": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          }
+        ]
+      },
+      "prompts/list": {
+        "prompts": [
+          {
+            "name": "build_review",
+            "description": "Audit a PoB build and rank three fixes by measured impact.",
+            "arguments": [
+              {
+                "name": "pob_or_url",
+                "required": true
+              }
+            ]
+          },
+          {
+            "name": "league_starter",
+            "description": "Choose a league starter and outline its leveling plan.",
+            "arguments": [
+              {
+                "name": "goal",
+                "required": true
+              },
+              {
+                "name": "budget",
+                "required": true
+              },
+              {
+                "name": "hardcore",
+                "required": true
+              }
+            ]
+          },
+          {
+            "name": "gear_upgrade",
+            "description": "Rank affordable upgrades for an equipment slot on the loaded build.",
+            "arguments": [
+              {
+                "name": "slot",
+                "required": true
+              },
+              {
+                "name": "budget_divines",
+                "required": true
+              }
+            ]
+          },
+          {
+            "name": "craft_plan",
+            "description": "Plan a craft for target modifiers and a spending limit.",
+            "arguments": [
+              {
+                "name": "base",
+                "required": true
+              },
+              {
+                "name": "target_mods",
+                "required": true
+              },
+              {
+                "name": "budget",
+                "required": true
+              }
+            ]
+          }
+        ]
+      },
+      "resources/list": {
+        "resources": []
+      },
+      "resources/templates/list": {
+        "resourceTemplates": []
+      }
+    }
+  }
+}

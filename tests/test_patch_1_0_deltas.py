@@ -63,7 +63,16 @@ def test_patch_1_0_deltas_json_schema_and_boundary_invariants() -> None:
             delta.source_url
             in {
                 "1.0.0": {PATCH_1_0_SOURCE_URL},
-                "1.0.0c": {PATCH_1_0C_SOURCE_URL, PATCH_1_0C_HOTFIX_2_SOURCE_URL},
+                "1.0.0c": {
+                    PATCH_1_0C_SOURCE_URL,
+                    PATCH_1_0C_HOTFIX_2_SOURCE_URL,
+                    "https://pathofexile2.com/community/post/15301",
+                    "https://pathofexile2.com/community/post/15409",
+                },
+                "1.0.1": {
+                    f"https://pathofexile2.com/community/post/{post}"
+                    for post in (24252, 24401, 24659, 25208, 25389, 26966)
+                },
             }[delta.patch]
         )
         by_type[delta.entity_type] = by_type.get(delta.entity_type, 0) + 1
@@ -200,7 +209,7 @@ def test_patch_1_0_removed_and_renamed_supports_coverage() -> None:
             f"got {by_old.id if by_old else None}, expected {entry.id}"
         )
         by_new = lookup_1_0_delta(entry.name, entity_type=entry.entity_type)
-        assert by_new is not None and by_new.id == entry.id, (
+        assert by_new is not None and by_new.name == entry.name and by_new.patch >= entry.patch, (
             f"canonical lookup failed for {entry.name!r} ({entry.entity_type}): "
             f"got {by_new.id if by_new else None}, expected {entry.id}"
         )
@@ -288,7 +297,9 @@ def test_patch_1_0_keystones_ascendancies_uniques_augments_and_bases_grounded() 
     assert palm is not None and "100% reduced Spirit" in palm.summary
 
     prag = lookup_1_0_delta("Pragmatism", "unique")
-    assert prag is not None and prag.pob2_0_5_status == "modeled_by_overlay"
+    assert prag is not None and prag.patch == "1.0.1" and "level 65" in prag.summary
+    prag = next(d for d in load_1_0_deltas() if d.id == "unique:pragmatism")
+    assert prag.pob2_0_5_status == "modeled_by_overlay"
     assert "Charms cannot be used" in prag.summary
 
     lorrata = lookup_1_0_delta("Splinter of Lorrata", "unique")
@@ -471,7 +482,8 @@ def test_inspector_and_search_1_0_delta_wiring(ks: KnowledgeService) -> None:
     cyclone = ks.inspect_gem("Cyclone")
     assert cyclone.name == "Cyclone"
     assert cyclone.gem_kind == "active"
-    assert cyclone.patch_1_0_delta is not None and cyclone.patch_1_0_delta.change_type == "added"
+    assert cyclone.patch_1_0_delta is not None and cyclone.patch_1_0_delta.patch == "1.0.1"
+    assert "~28%" in cyclone.patch_1_0_delta.details[0]
 
     ele_pen = ks.inspect_gem("Elemental Penetration")
     assert ele_pen.name == "Elemental Penetration"
@@ -665,18 +677,21 @@ def test_patch_1_0_crafting_deltas_forgemarks_fluxes_traps_and_hotfix7() -> None
 
 def test_1_0_0c_entity_lookups_and_sources(ks: KnowledgeService) -> None:
     entries = [d for d in load_1_0_deltas() if d.patch == "1.0.0c"]
-    assert len(entries) == 65
+    assert len(entries) == 69
     for entry in entries:
         if entry.id == "unique:melting_maelstrom":
             assert entry.source_url == "https://pathofexile2.com/community/post/13417"
             assert "Hotfix 2" in entry.summary and "unblockable" in entry.summary
             assert "one Flask Effect" in entry.summary
+        elif "Hotfix" in entry.source_section and entry.id.split(":")[1].startswith("ggg_"):
+            assert entry.source_url.rsplit("/", 1)[1] in ("15301", "15409")
         else:
             assert entry.source_url == "https://pathofexile2.com/community/post/12865"
-        assert lookup_1_0_delta(entry.name, entry.entity_type, db=ks.db) == entry
+        latest = lookup_1_0_delta(entry.name, entry.entity_type, db=ks.db)
+        assert latest == entry or (latest and latest.name == entry.name and latest.patch == "1.0.1")
         hits = ks.search(entry.name, category="patch_delta", limit=5)
         hit = next(hit for hit in hits if hit.id == entry.id)
-        assert hit.patch == entry.patch and hit.summary.startswith("1.0.0c:")
+        assert hit.patch == entry.patch and hit.summary.startswith(("1.0.0c:", "[1.0.0c "))
 
 
 @pytest.mark.parametrize(

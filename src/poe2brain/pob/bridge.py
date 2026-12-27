@@ -25,10 +25,10 @@ if TYPE_CHECKING:
 
 from poe2brain._subprocess import windows_no_window_kwargs
 from poe2brain.config import (
-    BUNDLED_DATA_DIR,
     REPO_ROOT,
     Pob2RuntimePaths,
     get_cache_dir,
+    get_gamedata_tree_archive,
     get_pob2_dir,
     get_pob2_paths,
 )
@@ -163,7 +163,7 @@ class SlotSummaryCache:
         self.maxsize = max(1, int(maxsize))
         self._lock = threading.RLock()
         self._entries: OrderedDict[
-            tuple[str, str, bool, bool, bool, tuple[str, ...] | None], dict[str, Any]
+            tuple[str, str, bool, bool, bool, bool, tuple[str, ...] | None], dict[str, Any]
         ] = OrderedDict()
         self._slot_tags: dict[str, str] = {}
         self._slot_gen: dict[str, int] = {}
@@ -183,12 +183,18 @@ class SlotSummaryCache:
     @staticmethod
     def _variant_key(
         params: Mapping[str, Any],
-    ) -> tuple[bool, bool, bool, tuple[str, ...] | None]:
+    ) -> tuple[bool, bool, bool, bool, tuple[str, ...] | None]:
         include_raw = params.get("includeItemRaw") is True
         include_swap = params.get("includeWeaponSwap") is True
         raw_fields = params.get("fields")
         fields_key = tuple(str(f) for f in raw_fields) if isinstance(raw_fields, list) else None
-        return include_raw, include_swap, params.get("includeLockedNodes") is True, fields_key
+        return (
+            include_raw,
+            include_swap,
+            params.get("includeLockedNodes") is True,
+            params.get("diagnose") is True,
+            fields_key,
+        )
 
     def _xml_key_locked(self, slot: str) -> str:
         tag = self._slot_tags.get(slot)
@@ -681,8 +687,13 @@ class Pob2Bridge:
                 env["PYTHONUTF8"] = "1"
             else:
                 env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;{existing_cpath};;"
+            from poe2brain.pob.wegame import _WEGAME_QUEST_PASSIVES
+
             env["POB2_SRC_DIR"] = str(paths.src_dir)
-            tree_1_0_gz = BUNDLED_DATA_DIR / "tree_1_0.lua.gz"
+            env["POE2BRAIN_QUEST_KEYS"] = json.dumps(
+                [[q.hash_id, q.config_var] for q in _WEGAME_QUEST_PASSIVES]
+            )
+            tree_1_0_gz = get_gamedata_tree_archive()
             if tree_1_0_gz.is_file():
                 env["POE2BRAIN_TREE_1_0_LUA_GZ"] = str(tree_1_0_gz)
             boot_overlay = (

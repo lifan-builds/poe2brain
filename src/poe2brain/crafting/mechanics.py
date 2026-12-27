@@ -11,6 +11,7 @@ rather than silently stale hard-coded behaviour.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
@@ -88,6 +89,7 @@ class CurrencyRule:
     min_mods: int = 0
     excludes_desecrated: bool = False
     adds_fractured: bool = False
+    adds_crafted: bool = False
     unmodeled_outcomes: bool = False
     item_classes: tuple[str, ...] = ()
     item_bases: tuple[str, ...] = ()
@@ -203,7 +205,8 @@ _UPGRADE_RE = re.compile(
 )
 _AUGMENT_RE = re.compile(
     r"^(?P<remove>removes a random modifi?er and )?augments an? (?P<rar>[a-z]+) "
-    r"(?P<what>item|basic jewel|time-lost jewel) with a new (?P<how>random|guaranteed) "
+    r"(?P<what>item|basic jewel|time-lost jewel|martial weapon|caster weapon) "
+    r"with a new (?P<how>random|guaranteed) "
     r"(?P<traits>fractured (?:crafted )?|crafted (?:fractured )?)?modifier$"
 )
 _MARK_RE = re.compile(
@@ -254,7 +257,7 @@ def _currency_constraints(
     from poe2brain.config import get_gamedata_db_path
 
     path = db_path or get_gamedata_db_path()
-    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         rows = db.execute(
             "SELECT id, definition_clean FROM keywords "
@@ -322,6 +325,7 @@ def parse_currency_text(
             removes=removes,
             guaranteed=guaranteed,
             adds_fractured="fractured" in (m["traits"] or ""),
+            adds_crafted="crafted" in (m["traits"] or ""),
             item_classes=() if m["what"] == "item" else (m["what"].title(),),
             item_bases=bases,
         )
@@ -422,6 +426,32 @@ def parse_currency_rule(lever: LeverLike, *, db_path: Path | None = None) -> Cur
     return parse_currency_text(
         lever.category, lever.applies_to_rarities, lever.description, db_path=db_path
     )
+
+
+@lru_cache(maxsize=2)
+def _augment_caps(db_path: str) -> dict[str, tuple[int, int]]:
+    effects = {}
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        for name, raw in db.execute(
+            "SELECT name, slot_effects_json FROM augments WHERE is_live_poe2"
+        ):
+            for line in json.loads(raw).get("All Equipment", ()):
+                if match := re.fullmatch(r"\+(\d+) Suffix Modifier[s]? allowed", line):
+                    caps = (int(match[1]), 0)
+                elif match := re.fullmatch(r"Can have (\d+) additional Crafted Modifiers?", line):
+                    caps = (0, int(match[1]))
+                else:
+                    continue
+                effects[name.casefold()] = effects[line.casefold()] = caps
+    return effects
+
+
+def rune_affix_bonuses(db_path: str, runes: Sequence[str]) -> tuple[int, int]:
+    """These socket-limited effects can appear both by name and as combined rune stats."""
+    effects = _augment_caps(db_path)
+    keys = {name.replace("’", "'").casefold() for name in runes}
+    bonuses = {effects[key] for key in keys & effects.keys()}
+    return sum(s for s, _ in bonuses), sum(c for _, c in bonuses)
 
 
 OFFICIAL_1_0_PATCH_NOTES_URL = "https://pathofexile2.com/community/post/683"

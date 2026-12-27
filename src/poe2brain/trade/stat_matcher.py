@@ -11,6 +11,7 @@ from typing import Any
 
 from poe2brain import models
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
+from poe2brain.trade.clipboard import stat_lookup_text
 from poe2brain.trade.ee2_bundle import EE2Bundle, get_default_bundle
 from poe2brain.trade.item_parser import (
     extract_unrevealed_desecrated_sides,
@@ -597,7 +598,7 @@ def match_mod_line(
 
     ee2_cf, off_cf = _get_casefold_indexes(bundle)
 
-    for cand_str, active_vals in _generate_placeholder_candidates(clean):
+    for cand_str, active_vals in _generate_placeholder_candidates(stat_lookup_text(clean)):
         ee2_hits = bundle.stat_by_match_str.get(cand_str) or ee2_cf.get(cand_str.lower())
         if ee2_hits:
             for stat_obj, matcher in ee2_hits:

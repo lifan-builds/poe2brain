@@ -106,6 +106,8 @@ class ParsedItem(Poe2Model):
 
     rune_sockets: int = 0
     socketed_runes: list[str] = Field(default_factory=list)
+    extra_suffixes: int = 0
+    crafted_modifier_limit: int = 1
 
     gem_level: int | None = None
     gem_sockets: int | None = None

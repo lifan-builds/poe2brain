@@ -95,6 +95,7 @@ def test_disabled_config_permissions_and_local_boundary(engine, tmp_path, monkey
     else:
         config.chmod(0o600)
     info = engine.handle_request("GET", ROUTE, {})
+    assert "local-fast" in info.json()["models"]
     assert info.json()["enabled"] and key not in info.text()
     requests = mock_provider(monkeypatch, completion(content="Done"))
     assert post(engine, question="Ice Shot?", tools=[]).json()["model"] == "local-fast"
@@ -229,7 +230,7 @@ def test_anthropic_profile_and_tool_use(engine, monkeypatch):
     assert result.json()["model"] == "planner-v2"
 
 
-@pytest.mark.parametrize("status", [307, 401, 500])
+@pytest.mark.parametrize("status", [307, 401, 402, 429, 500])
 def test_provider_errors_never_echo_key(engine, monkeypatch, caplog, status):
     key = secrets.token_hex()
     monkeypatch.setenv("OPENAI_API_KEY", key)
@@ -238,6 +239,9 @@ def test_provider_errors_never_echo_key(engine, monkeypatch, caplog, status):
         httpx.Response(status, headers={"location": "https://redirect.invalid"}, text=key),
     )
     result = post(engine, question="Ice Shot?", tools=[])
+    assert result.json()["provider_issue"] == {401: "auth", 402: "quota", 429: "quota"}.get(
+        status, "provider"
+    )
     assert result.status == 502 and len(requests) == 1
     assert key not in result.text() and key not in caplog.text
 
@@ -300,3 +304,20 @@ def test_tools_follow_edited_workbench_without_snapshot(engine, monkeypatch, tmp
     stats = json.loads(messages[-2]["content"])
     assert stats["player_skill_dps"] == pytest.approx(edited["summary"]["main_skill_dps"])
     assert stats["player_skill_dps"] != edited["before"]["main_skill_dps"]
+
+
+def test_chat_connection_failure_is_separate_from_health(engine, monkeypatch):
+    key = secrets.token_hex()
+    monkeypatch.setenv("OPENAI_API_KEY", key)
+
+    def offline(request):
+        raise httpx.ConnectError(key, request=request)
+
+    monkeypatch.setattr(
+        web_assistant,
+        "create_sync_client",
+        lambda **kw: create_sync_client(transport=httpx.MockTransport(offline), **kw),
+    )
+    result = post(engine, question="Ice Shot?", tools=[])
+    assert result.json()["provider_issue"] == "connection" and key not in result.text()
+    assert engine.handle_request("GET", "/api/health", {}).json()["ok"]

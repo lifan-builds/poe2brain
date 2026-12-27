@@ -37,6 +37,8 @@ from poe2brain.config import (
 from poe2brain.config import (
     get_pob_slot_snapshot_path as get_pob_slot_snapshot_path,
 )
+from poe2brain.mcp.stdio import main as main
+from poe2brain.mcp.stdio import resolve_profile
 from poe2brain.models.common import (
     EngineStatus,
     coerce_str_list,
@@ -232,11 +234,7 @@ def get_mcp_server(profile: str | None = None) -> Any:
     from poe2brain.mcp.prompts import register_prompts
     from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES, SUPPORTED_MCP_PROFILES
 
-    prof = (profile or os.getenv("POE2BRAIN_MCP_PROFILE", "")).strip().lower() or "core"
-    if prof not in SUPPORTED_MCP_PROFILES:
-        raise ValueError(
-            f"Unsupported MCP profile {prof!r}; expected one of {SUPPORTED_MCP_PROFILES}"
-        )
+    prof = resolve_profile(profile, SUPPORTED_MCP_PROFILES)
     if prof in _MCP_SERVERS:
         return _MCP_SERVERS[prof]
     from mcp.server.fastmcp import FastMCP
@@ -1023,31 +1021,3 @@ def _start_mcp_background_updater() -> threading.Thread | None:
     thread = threading.Thread(target=_worker, daemon=True)
     thread.start()
     return thread
-
-
-def main(argv: list[str] | None = None) -> None:
-    import argparse
-
-    from poe2brain.mcp.catalog import TOOL_MODULES
-    from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES, SUPPORTED_MCP_PROFILES
-
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(encoding="utf-8", errors="replace")
-            except (OSError, ValueError, AttributeError):
-                pass
-    full_count = len(TOOL_MODULES)
-    core_count = len(CORE_MCP_TOOL_NAMES)
-    parser = argparse.ArgumentParser(prog="poe2brain-mcp")
-    parser.add_argument(
-        "--profile",
-        choices=SUPPORTED_MCP_PROFILES,
-        help=(
-            f"MCP tool profile: 'full' (all {full_count} tools) or 'core' "
-            f"({core_count} core tools, default). Overrides POE2BRAIN_MCP_PROFILE."
-        ),
-    )
-    parsed = parser.parse_args(argv)
-    _start_mcp_background_updater()
-    run_with_service_cleanup(get_mcp_server(profile=parsed.profile).run)
