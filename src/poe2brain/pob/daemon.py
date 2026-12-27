@@ -348,9 +348,11 @@ class _DaemonBridgeProxy(Pob2Bridge):
         timeout: float | None = None,
         retry_on_crash: bool = True,
     ) -> Any:
-        _ = retry_on_crash
         return self._daemon._call_bridge_with_cache(
-            method, dict(params) if params is not None else {}, timeout=timeout
+            method,
+            dict(params) if params is not None else {},
+            timeout=timeout,
+            retry_on_crash=retry_on_crash,
         )
 
     def ping(self) -> dict[str, Any]:
@@ -720,7 +722,7 @@ class Pob2SocketDaemon:
                 slot_name = str(call_params.get("slot") or "main")
                 result = {"slot": slot_name, **self._history.status(slot_name)}
             elif method == "summary_cache_stats":
-                result = self._summary_cache.stats()
+                result = {**self._summary_cache.stats(), "stateEpoch": self._bridge.state_epoch}
             elif method == "cli_pob_exec":
                 result = self._handle_cli_pob_exec(call_params)
             else:
@@ -744,11 +746,14 @@ class Pob2SocketDaemon:
         call_params: dict[str, Any],
         *,
         timeout: float | None = None,
+        retry_on_crash: bool = True,
     ) -> Any:
+        options: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
+        if not retry_on_crash:
+            options["retry_on_crash"] = False
+
         def _bcall(m: str, p: dict[str, Any]) -> Any:
-            if timeout is None:
-                return self._bridge.call(m, p)
-            return self._bridge.call(m, p, timeout=timeout)
+            return self._bridge.call(m, p, **options)
 
         if method == "get_build_summary":
             slot_name = str(call_params.get("slot") or "main")
@@ -1169,6 +1174,8 @@ class Pob2SocketDaemon:
                 out = dict(rep.model_dump(mode="json"))
                 out["mode"] = "search"
                 return out
+            from poe2brain.pob.optimizer import ranked_dps_source
+
             nodes = svc.rank_passive_upgrades(
                 slot=slot,
                 mode=mode,
@@ -1177,10 +1184,12 @@ class Pob2SocketDaemon:
                 top_n=top,
                 include_keystones=include_keystones,
             )
+            dps_source = ranked_dps_source(svc, slot)
             return {
                 "slot": slot,
                 "mode": mode,
                 "stat": stat,
+                "dps_source": dps_source,
                 "count": len(nodes),
                 "upgrades": [n.model_dump(mode="json") for n in nodes],
             }

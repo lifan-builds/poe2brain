@@ -224,6 +224,7 @@ def poe2_pob_suggest_nodes(
             "slot": slot,
             "mode": mode,
             "stat": stat,
+            "dps_source": cur_stats.effective_dps_source,
             "count": len(nodes),
             "upgrades": [n.model_dump(mode="json") for n in nodes],
         }

@@ -1163,6 +1163,10 @@ def _fast_daemon_cli_pob_exec(
 
     try:
         with conn:
+            if command == "nodes":
+                # Minion builds measure every anoint, which can take minutes with many skills in
+                # Full DPS. Giving up early would start the same ranking a second time.
+                conn.settimeout(600.0)
             rfile = conn.makefile("r", encoding="utf-8", errors="replace")
             try:
                 conn.sendall(wire)
