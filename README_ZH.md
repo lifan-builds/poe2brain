@@ -222,7 +222,7 @@ uv run poe2 version --json
 
 ### 玩家笔记
 
-`poe2_notes`（`knowledge` 模块，默认 core 配置下经 `poe2_module` 调用）在本机保存一个 Markdown 笔记文件夹，所有 AI 客户端读写同一份内容，切换 Claude、Codex、Antigravity 或 Cursor 不会丢失。默认位置为 `文档/PoE2 Notes`（设置 `POE2BRAIN_NOTES_DIR` 可更改），首次使用时自动创建空模板：`rules.md`（你希望 AI 如何为你工作）、`notes.md`（AI 记住的长期信息）、`characters/<角色名>.md`（每个角色一份，开头的 `Trade account`、`League`、`Stage`、`PoB build`、`Budget`、`Guide` 行供工具读取）。服务器指令要求 AI 在给出构筑、装备、交易或剧情建议前先读取笔记，自行保存长期信息并说明保存了什么，不确定时先询问。写入仅限该文件夹，旧内容备份到 `.backups/`，单个文件上限 64 KB，文件不会离开你的电脑。也可用 `poe2 notes show` 和 `poe2 notes path` 查看。
+`poe2_notes`（`knowledge` 模块，默认 core 配置下经 `poe2_module` 调用）在本机保存一个 Markdown 笔记文件夹，所有 AI 客户端读写同一份内容，切换 Claude、Codex、Antigravity 或 Cursor 不会丢失。默认位置为 `文档/PoE2 Notes`（设置 `POE2BRAIN_NOTES_DIR` 可更改），首次使用时自动创建空模板：`rules.md`（你希望 AI 如何为你工作）、`notes.md`（AI 记住的长期信息）、`characters/<角色名>.md`（每个角色一份，开头的 `Trade account`、`League`、`Stage`、`PoB build`、`Budget`、`Guide` 行供工具读取）。服务器指令要求 AI 在给出构筑、装备、交易或剧情建议前先读取笔记，自行保存长期信息并说明保存了什么，不确定时先询问。写入仅限该文件夹，被修改或删除的内容备份到 `.backups/`（每个文件保留最近 20 份），单个文件上限 64 KB。poe2brain 不会上传这些文件，但 AI 客户端会看到它读取的内容。也可用 `poe2 notes show` 和 `poe2 notes path` 查看。
 
 仓库已自带主流 AI 客户端配置，详细图文步骤见 **[docs/zh/AGENT_SETUP.md](docs/zh/AGENT_SETUP.md)**：
 

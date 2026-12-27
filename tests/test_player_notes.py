@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -61,12 +63,107 @@ def test_unknown_character_returns_a_template(folder: Path) -> None:
     assert result["character_template"].startswith("# Nobody")
 
 
-def test_append_keeps_a_backup(folder: Path) -> None:
+def _backups(folder: Path, stem: str) -> list[Path]:
+    return sorted((folder / ".backups").glob(f"{stem}-2*.md"))
+
+
+def test_only_lost_text_is_backed_up(folder: Path) -> None:
     poe2_notes(action="write", file="notes.md", content="Likes cheap flips.")
     poe2_notes(action="write", file="notes.md", content="Hates whisper trades.")
     text = (folder / "notes.md").read_text(encoding="utf-8")
     assert "Likes cheap flips." in text and text.rstrip().endswith("Hates whisper trades.")
-    assert len(list((folder / ".backups").glob("notes-*.md"))) == 2
+    assert _backups(folder, "notes") == []
+    written = poe2_notes(action="write", file="notes.md", content="Short.", mode="replace")
+    assert (folder / written["backup"]).read_text(encoding="utf-8") == text
+
+
+def test_backup_limit_leaves_similar_names_alone(folder: Path) -> None:
+    poe2_notes(action="write", character="Foo-Bar", content="keep me")
+    poe2_notes(action="write", character="Foo-Bar", content="new", mode="replace")
+    for i in range(notes.MAX_BACKUPS_PER_FILE + 3):
+        poe2_notes(action="write", character="Foo", content=f"text {i}", mode="replace")
+    assert len(_backups(folder, "characters-Foo")) == notes.MAX_BACKUPS_PER_FILE
+    assert len(_backups(folder, "characters-Foo-Bar")) == 1
+
+
+def test_empty_replace_resets_the_file(folder: Path) -> None:
+    poe2_notes(action="write", file="notes.md", content="Secret.")
+    result = poe2_notes(action="write", file="notes.md", content="", mode="replace")
+    assert result["ok"] and result["backup"]
+    assert (folder / "notes.md").read_text(encoding="utf-8") == notes.NOTES_TEMPLATE
+    assert "error" in poe2_notes(action="write", file="notes.md", content="")
+
+
+def test_writing_without_the_write_action_is_an_error(folder: Path) -> None:
+    result = poe2_notes(file="notes.md", content="remember me")
+    assert "action='write'" in str(result["error"])
+    both = poe2_notes(action="write", file="notes.md", character="A", content="x")
+    assert "error" in both
+
+
+@pytest.mark.parametrize("name", ["女巫", "Jürgen", "Ведьма", "_Under"])
+def test_names_in_any_script(folder: Path, name: str) -> None:
+    assert poe2_notes(action="write", character=name, content="hello")["ok"]
+    assert "hello" in poe2_notes(character=name)["characters"][0]["text"]
+
+
+def test_names_ignore_case_and_refuse_windows_devices(folder: Path) -> None:
+    poe2_notes(action="write", character="Witchy", content="one")
+    written = poe2_notes(action="write", character="witchy", content="two")
+    assert written["file"] == "characters/Witchy.md"
+    assert "error" in poe2_notes(action="write", character="NUL", content="x")
+
+
+def test_a_failed_write_keeps_the_old_file(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    poe2_notes(action="write", file="notes.md", content="Important.")
+    before = (folder / "notes.md").read_bytes()
+
+    def full_disk(*_args: object) -> None:
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(notes.os, "replace", full_disk)
+    assert "error" in poe2_notes(action="write", file="notes.md", content="x", mode="replace")
+    assert (folder / "notes.md").read_bytes() == before
+    assert not list(folder.glob("*.tmp")) and not list(folder.glob(".*.tmp"))
+
+
+def test_two_clients_writing_at_once_lose_nothing(folder: Path) -> None:
+    code = (
+        "import sys; from poe2brain.notes import write_notes\n"
+        "for i in range(25): write_notes('notes.md', f'{sys.argv[1]}-{i}.')"
+    )
+    clients = [subprocess.Popen([sys.executable, "-c", code, name]) for name in ("a", "b")]
+    assert [c.wait(timeout=60) for c in clients] == [0, 0]
+    text = (folder / "notes.md").read_text(encoding="utf-8")
+    assert all(f"{name}-{i}." in text for name in ("a", "b") for i in range(25))
+
+
+def test_a_file_too_long_to_read_is_marked_and_not_replaced(folder: Path) -> None:
+    poe2_notes()
+    long = "x" * notes.MAX_FILE_BYTES + "\nlast line\n"
+    (folder / "notes.md").write_text(long, encoding="utf-8")
+    assert poe2_notes()["truncated"] == ["notes.md"]
+    assert "error" in poe2_notes(action="write", file="notes.md", content="y", mode="replace")
+    assert (folder / "notes.md").read_text(encoding="utf-8") == long
+
+
+def test_windows_line_endings_and_bom(folder: Path) -> None:
+    poe2_notes()
+    path = folder / "characters" / "A.md"
+    path.write_bytes(b"\xef\xbb\xbf- **Stage:** Maps\r\n- League\xef\xbc\x9aHC\r\n")
+    written = poe2_notes(action="write", character="A", content="more")
+    assert written["fields"] == {"stage": "Maps", "league": "HC"}
+    assert path.read_bytes().count(b"\r\n") == path.read_bytes().count(b"\n")
+
+
+def test_several_characters_are_listed_without_their_text(folder: Path) -> None:
+    poe2_notes(action="write", character="A", content="alpha", fields={"stage": "Maps"})
+    assert "text" in poe2_notes()["characters"][0]
+    poe2_notes(action="write", character="B", content="beta")
+    listed = poe2_notes()["characters"]
+    assert [c["name"] for c in listed] == ["A", "B"] and not any("text" in c for c in listed)
+    assert listed[0]["fields"] == {"stage": "Maps"}
+    assert "beta" in poe2_notes(character="B")["characters"][0]["text"]
 
 
 @pytest.mark.parametrize(
@@ -90,14 +187,13 @@ def test_write_needs_file_and_content(folder: Path) -> None:
     assert "error" in poe2_notes(action="write", file="notes.md")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows asks the registry")
 def test_default_folder_is_in_documents(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv(notes.NOTES_DIR_ENV, raising=False)
     monkeypatch.delenv("XDG_DOCUMENTS_DIR", raising=False)
-    for plat in ("win32", "darwin", "linux"):
-        (tmp_path / "Documents").mkdir(exist_ok=True)
-        assert notes.notes_dir(platform_override=plat, home_dir=tmp_path) == (
-            tmp_path / "Documents" / "PoE2 Notes"
-        )
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "Documents").mkdir()
+    assert notes.notes_dir() == tmp_path / "Documents" / "PoE2 Notes"
 
 
 def test_write_with_character_instead_of_file(folder: Path) -> None:
@@ -120,8 +216,10 @@ def test_fields_set_labelled_lines_and_survive_a_replace(folder: Path) -> None:
     )
     text = (folder / "characters" / "TestWitch.md").read_text(encoding="utf-8")
     assert "- Trade account: Example#1234" in text and "Level 88 Infernalist" in text
+    # Naming one label keeps the others; a line break cannot add a line of its own.
+    poe2_notes(action="write", character="TestWitch", content="- Stage: Act 3", mode="replace")
     both = poe2_notes(
-        action="write", character="TestWitch", fields={"stage": "Maps", "budget": "5 Divine"}
+        action="write", character="TestWitch", fields={"stage": "Maps\n", "budget": "5\nDivine"}
     )
     assert both["fields"] == {
         "trade_account": "Example#1234",
@@ -154,11 +252,24 @@ def test_trade_accounts_and_build_lookup(folder: Path) -> None:
     assert notes.character_for_build("Other") is None
 
 
-def test_stage_check() -> None:
-    assert notes.stage_check("Act 3", -60)
-    assert notes.stage_check("Act 3", -20) is None
-    assert notes.stage_check("Maps", -60) is None
-    assert notes.stage_check("Act 3", None) is None
+def test_lookup_is_unambiguous_and_survives_an_unreadable_folder(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    poe2_notes(
+        action="write", character="A", fields={"pob_build": "Spark", "trade_account": "none"}
+    )
+    poe2_notes(action="write", character="Spark", fields={"pob_build": "Other"})
+    found = notes.character_for_build("Spark.xml")
+    assert found and found["name"] == "A"
+    poe2_notes(action="write", character="B", fields={"pob_build": "Spark"})
+    assert notes.character_for_build("Spark") is None
+    assert notes.trade_accounts() == []
+
+    def denied(*_args: object) -> None:
+        raise PermissionError
+
+    monkeypatch.setattr(notes, "_character_files", denied)
+    assert notes.trade_accounts() == [] and notes.character_for_build("A") is None
 
 
 def test_price_check_takes_the_trade_account_from_the_notes(

@@ -294,18 +294,6 @@ For the other 60 tools, send these arguments to `poe2_module`. Use the exact nam
 {"action":"call","module":"knowledge","tool":"poe2_inspect_gem","args":{"name":"Spark"}}
 ```
 
-### Player notes
-
-`poe2_notes` (module `knowledge`; with the default core profile call it through `poe2_module`) keeps one folder of plain Markdown files that every AI client reads and writes, so switching between Claude, Codex, Antigravity or Cursor loses nothing. The folder is `Documents/PoE2 Notes` (set `POE2BRAIN_NOTES_DIR` to move it) and is created with empty templates on first use:
-
-| File | What goes in |
-|---|---|
-| `rules.md` | How you want the AI to work for you, in your own words |
-| `notes.md` | Lasting things the AI learned about you and your game |
-| `characters/<name>.md` | One file per character; it starts with `Trade account`, `League`, `Stage`, `PoB build`, `Budget` and `Guide` lines that tools read (`fields` in the result) |
-
-The server instructions ask the AI to read the notes before advice on your build, gear, trading or campaign, to save lasting facts itself and say what it saved, and to ask first when unsure. Writes stay inside the folder, keep a backup of the previous text in `.backups/` and are limited to 64 KB per file. The files never leave your computer. Edit them in any text editor, or run `poe2 notes show` and `poe2 notes path`.
-
 The [skill](.agents/skills/poe2brain/SKILL.md) links workflows for `knowledge`, `pob`, `trade`, `crafting`, `ninja` and `filter`. To keep all 65 names directly callable, use `poe2 setup-mcp --profile full`. For manual configuration, `poe2brain-mcp --profile core|full` overrides `POE2BRAIN_MCP_PROFILE`. An unconfigured server starts in `core`. Restart the server after switching.
 
 Use `poe2 setup-skill` to install the agent skill across Claude, Codex, Antigravity, OpenCode, and Cursor, or `uv run python scripts/build_mcpb.py` to build a reproducible Claude Desktop `.mcpb` bundle. Run `poe2 doctor` to check the installation, `poe2 update` (`poe2 update --cn` in mainland China) to pull the latest engine, gamedata DB, and pinned PoB2 runtime in one command, or `poe2 uninstall` to remove it. Connected AI agents and CLI runs check `/api/version` every 12h, apply updates in a detached background process for package (`uvx`/`uv tool`/`pipx`/writable `pip`) and archive installs (respecting Global and China mirrors, skipping `git` checkouts and Homebrew), refresh already-installed skill/plugin files on version change, and surface a warning immediately when a new PoE2 game patch goes live. Opt out of background auto-updates via `DISABLE_AUTOUPDATER=1` or `POE2BRAIN_NO_AUTO_UPDATE=1` (or disable checks entirely via `POE2BRAIN_NO_UPDATE_CHECK=1` / `NO_UPDATE_NOTIFIER=1`). After an update completes, restart or toggle the `poe2brain` MCP switch in your AI client so the new version loads.
@@ -338,6 +326,18 @@ uv run poe2brain-mcp
 ```
 
 </details>
+
+### Player notes
+
+`poe2_notes` (module `knowledge`; with the default core profile call it through `poe2_module`) keeps one folder of plain Markdown files that all your AI clients share, so switching between Claude, Codex, Antigravity or Cursor loses nothing. The folder is `PoE2 Notes` in your Documents folder (in your home folder on Linux without `~/Documents`; set `POE2BRAIN_NOTES_DIR` to move it) and is created with empty templates on first use:
+
+| File | What goes in |
+|---|---|
+| `rules.md` | How you want the AI to work for you, in your own words |
+| `notes.md` | Lasting things the AI learned about you and your game |
+| `characters/<name>.md` | One file per character. It starts with `Trade account`, `League`, `Stage`, `PoB build`, `Budget` and `Guide` lines, returned as `fields` |
+
+The server instructions ask the AI to read the notes before advice on your build, gear, trading or campaign, to save lasting facts itself and say what it saved, and to ask first when unsure. Writes stay inside the folder and are limited to 64 KB per file; text that is changed or removed is kept in `.backups/` (the last 20 versions per file). poe2brain does not upload the files, but your AI client sees what it reads. You can edit them in any text editor, as can agents that use the CLI. `poe2 notes show` prints them and `poe2 notes path` prints the folder.
 
 ---
 
@@ -392,7 +392,7 @@ Run `poe2 pob slots sync --to ~/Dropbox/Builds` on one machine and `poe2 pob slo
 | **Setup** | `poe2_init` | `poe2 init <realm> [--lang <locale>] --json` | Save the realm and optional `lang` for CLI and MCP. |
 | **[Build assistant](#optional-workbench-assistant)** | `poe2_inspect_gem(name="Ice Shot")`, `poe2_pob_audit()` | `poe2 web --open` | Ask about a gem or audit the current temporary build. Choose tools and inspect calls and model routing. |
 | **Health** | `poe2_status` | `poe2 version --json` or `poe2 plan "Upgrade my boots for 30 ex" --json` | Use `plan_for="Upgrade my boots for 30 ex"` to list ordered calls, arguments and missing inputs without executing them. Verify synced PoE2 `1.0.0` gamedata patch, default league, SQLite DB, native `1_0` tree version, and headless PoB2 readiness. |
-| **Notes** | `poe2_notes` | `poe2 notes show [--character <name>] --json`<br>`poe2 notes path` | Read the player's `rules.md`, `notes.md` and character files (labelled lines parsed into `fields`), or write one of them with `action="write"`, `file` (or `character`), `content` and `mode` (`append` default, `replace`). Creates `Documents/PoE2 Notes` with templates on first use. |
+| **Notes** | `poe2_notes` | `poe2 notes show [--character <name>] --json`<br>`poe2 notes path` | Read the player's `rules.md`, `notes.md` and character files (labelled lines parsed into `fields`), or write one of them with `action="write"`, `file` (or `character`), `content` and `mode` (`append` default, `replace`). Without `character`, a list of several characters has only names and `fields`. Creates `Documents/PoE2 Notes` with templates on first use. |
 | **Health** | `poe2_status(rate_limits=True)` | `poe2 econ rate-limits --json` | Inspect remaining requests and next available UTC time by GGG host and policy, using the latest observed headers. |
 | **Knowledge** | `poe2_search_knowledge` | `poe2 wiki search "<query>" [--category <cat>] [--limit 12] --json` or `poe2 wiki community "Spirit" --json` | Use `source="wiki", query="Spirit"` for a community extract, URL and revision timestamp (1h cache). Keep it separate from GGG data. FTS5 + exact localized name search (or MCP batch `queries=[...]` up to 12/call) across 921 GGG `KeywordPopups`, 158 mechanics cards for 1.0.0.5, 1,352 gems (1,103 live), 528 uniques (528 live), 3,822 live bases, 318 augments, 318 levers, and 882 runeforge recipes. |
 | **Knowledge** | `poe2_search_knowledge(patch_feed=True, since="2026-12-10")` | `poe2 wiki patches [--since YYYY-MM-DD] [query] --json` | List official patches and hotfixes or search for an entity such as `Freezing Trap`. Matches include dates and GGG links. The start date is inclusive. |

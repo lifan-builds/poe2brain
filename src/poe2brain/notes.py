@@ -7,7 +7,7 @@ The folder (default `Documents/PoE2 Notes`, `POE2BRAIN_NOTES_DIR` moves it) hold
 and one file per character in `characters/`. A character file starts with a few labelled
 lines (trade account, league, stage, PoB2 build, budget, guide) that tools can read.
 
-The files stay on this computer. Nothing here sends them anywhere.
+poe2brain does not upload these files; the AI client that calls the tool sees what it returns.
 """
 
 from __future__ import annotations
@@ -15,6 +15,10 @@ from __future__ import annotations
 import os
 import re
 import sys
+import tempfile
+import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -66,14 +70,15 @@ CHARACTER_TEMPLATE = """# {name}
 ## Notes
 """
 
-_CHARACTER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _\-]{0,47}$")
-_FIELD_LINE = re.compile(r"^\s*[-*]\s*([A-Za-z][A-Za-z ]*?)\s*:\s*(.*?)\s*$")
+_TEMPLATES = {"rules.md": RULES_TEMPLATE, "notes.md": NOTES_TEMPLATE}
+_FIELD_LINE = re.compile(r"^\s*[-*]\s*\**([A-Za-z][A-Za-z ]*?)\**\s*[:：]\**\s*(.*?)\s*$")
+_FIELD_KEYS = {label.lower(): key for key, label in CHARACTER_FIELDS.items()}
+_WINDOWS_RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)", re.IGNORECASE)
 
 
-def _documents_dir(*, platform_override: str | None = None, home_dir: Path | None = None) -> Path:
-    plat = (platform_override or sys.platform).lower()
-    home = home_dir or Path.home()
-    if plat.startswith("win") and sys.platform == "win32" and home_dir is None:
+def _documents_dir() -> Path:
+    home = Path.home()
+    if sys.platform == "win32":
         import winreg
 
         shell_folders = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
@@ -82,8 +87,8 @@ def _documents_dir(*, platform_override: str | None = None, home_dir: Path | Non
                 documents, _ = winreg.QueryValueEx(key, "Personal")
             return Path(os.path.expandvars(documents))
         except OSError:
-            pass
-    if plat.startswith("win") or plat.startswith("darwin") or plat == "macos":
+            return home / "Documents"
+    if sys.platform == "darwin":
         return home / "Documents"
     xdg = os.environ.get("XDG_DOCUMENTS_DIR", "").strip()
     if xdg:
@@ -92,39 +97,76 @@ def _documents_dir(*, platform_override: str | None = None, home_dir: Path | Non
     return documents if documents.is_dir() else home
 
 
-def notes_dir(*, platform_override: str | None = None, home_dir: Path | None = None) -> Path:
+def notes_dir() -> Path:
     """The notes folder: `POE2BRAIN_NOTES_DIR`, else `<Documents>/PoE2 Notes`."""
     raw = os.environ.get(NOTES_DIR_ENV, "").strip()
     if raw:
         return Path(os.path.expandvars(raw)).expanduser()
-    return _documents_dir(platform_override=platform_override, home_dir=home_dir) / NOTES_DIR_NAME
+    return _documents_dir() / NOTES_DIR_NAME
 
 
 def ensure_notes(folder: Path | None = None) -> Path:
     """Create the folder and any missing template file. Existing files are never touched."""
     root = folder or notes_dir()
     (root / CHARACTERS_DIR).mkdir(parents=True, exist_ok=True)
-    for name, template in (("rules.md", RULES_TEMPLATE), ("notes.md", NOTES_TEMPLATE)):
-        path = root / name
-        if not path.exists():
-            path.write_text(template, encoding="utf-8")
+    for name, template in _TEMPLATES.items():
+        with suppress(FileExistsError), (root / name).open("x", encoding="utf-8") as file:
+            file.write(template)
     return root
 
 
-def character_fields(text: str) -> dict[str, str]:
-    """Read the labelled lines (`- Stage: Act 3`) from a character file; empty ones are left out."""
-    by_label = {label.lower(): key for key, label in CHARACTER_FIELDS.items()}
-    fields: dict[str, str] = {}
+@contextmanager
+def _write_lock(root: Path) -> Iterator[None]:
+    """One writer at a time, across all AI clients on this computer."""
+    backups = root / BACKUP_DIR
+    backups.mkdir(exist_ok=True)
+    with (backups / ".lock").open("a+b") as lock:
+        try:
+            import fcntl
+        except ImportError:
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def _replace_file(path: Path, data: bytes) -> None:
+    """Swap in the whole new file at once, so a failed write leaves the old one intact."""
+    path = path.resolve()
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+        if path.exists():
+            os.chmod(tmp, path.stat().st_mode & 0o777)
+        else:
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def _labelled_lines(text: str) -> dict[str, str]:
+    """Every labelled line above the first `## ` heading, empty ones included."""
+    labels: dict[str, str] = {}
     for line in text.splitlines():
         if line.startswith("## "):
             break
         match = _FIELD_LINE.match(line)
-        if not match:
-            continue
-        key = by_label.get(match.group(1).lower())
-        if key and match.group(2) and key not in fields:
-            fields[key] = match.group(2)
-    return fields
+        key = _FIELD_KEYS.get(match.group(1).lower()) if match else None
+        if match and key and not labels.get(key):
+            labels[key] = match.group(2)
+    return labels
+
+
+def character_fields(text: str) -> dict[str, str]:
+    """Read the labelled lines (`- Stage: Act 3`) from a character file; empty ones are left out."""
+    return {key: value for key, value in _labelled_lines(text).items() if value}
 
 
 def set_character_fields(text: str, fields: dict[str, str], name: str) -> str:
@@ -136,23 +178,23 @@ def set_character_fields(text: str, fields: dict[str, str], name: str) -> str:
     unknown = sorted(set(fields) - set(CHARACTER_FIELDS))
     if unknown:
         raise ValueError(f"Unknown character fields {unknown}; use {sorted(CHARACTER_FIELDS)}.")
+    fields = {key: " ".join(value.split()) for key, value in fields.items()}  # one line each
     if not text.strip():
         text = CHARACTER_TEMPLATE.format(name=name)
     lines = text.splitlines()
     end = next((i for i, line in enumerate(lines) if line.startswith("## ")), len(lines))
-    by_label = {label.lower(): key for key, label in CHARACTER_FIELDS.items()}
     seen: set[str] = set()
     last_field = None
     for i in range(end):
         match = _FIELD_LINE.match(lines[i])
-        key = by_label.get(match.group(1).lower()) if match else None
+        key = _FIELD_KEYS.get(match.group(1).lower()) if match else None
         if key:
             last_field = i
             if key in fields:
-                lines[i] = f"- {CHARACTER_FIELDS[key]}: {fields[key].strip()}".rstrip()
+                lines[i] = f"- {CHARACTER_FIELDS[key]}: {fields[key]}".rstrip()
                 seen.add(key)
     missing = [
-        f"- {CHARACTER_FIELDS[k]}: {fields[k].strip()}".rstrip()
+        f"- {CHARACTER_FIELDS[k]}: {fields[k]}".rstrip()
         for k in CHARACTER_FIELDS
         if k in fields and k not in seen
     ]
@@ -164,23 +206,44 @@ def set_character_fields(text: str, fields: dict[str, str], name: str) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _decode(data: bytes, *, errors: str = "replace") -> str:
+    return data.decode("utf-8-sig", errors=errors).replace("\r\n", "\n")
+
+
 def _read(path: Path) -> str:
-    return path.read_text(encoding="utf-8", errors="replace")[:MAX_FILE_BYTES]
+    with path.open("rb") as file:
+        return _decode(file.read(MAX_FILE_BYTES))
+
+
+def _character_files(root: Path) -> list[Path]:
+    files = (p for p in (root / CHARACTERS_DIR).glob("*.md") if p.is_file())
+    return sorted(files, key=lambda p: p.stem.lower())
+
+
+def _same_name(a: str, b: str) -> bool:
+    return unicodedata.normalize("NFC", a).lower() == unicodedata.normalize("NFC", b).lower()
 
 
 def _character_path(root: Path, name: str) -> Path:
-    clean = name.strip()
+    """The character's file; an existing one is found whatever its upper and lower case."""
+    clean = unicodedata.normalize("NFC", name.strip())
     if clean.lower().endswith(".md"):
-        clean = clean[:-3]
-    if not _CHARACTER_NAME.match(clean):
+        clean = clean[:-3].rstrip()
+    valid = all(c.isalnum() or c in " _-" or unicodedata.category(c)[0] == "M" for c in clean)
+    if not valid or not 1 <= len(clean) <= 48 or clean[0] == "-":
         raise ValueError(
             f"Character name {name!r} must be 1-48 letters, digits, spaces, '_' or '-'."
         )
+    if _WINDOWS_RESERVED.fullmatch(clean):
+        raise ValueError(f"{name!r} is a reserved file name on Windows; add a letter to it.")
+    for path in _character_files(root):
+        if _same_name(path.stem, clean):
+            return path
     return root / CHARACTERS_DIR / f"{clean}.md"
 
 
 def _target(root: Path, file: str) -> Path:
-    if file in ("rules.md", "notes.md"):
+    if file in _TEMPLATES:
         return root / file
     prefix = f"{CHARACTERS_DIR}/"
     if file.replace("\\", "/").startswith(prefix):
@@ -189,39 +252,55 @@ def _target(root: Path, file: str) -> Path:
 
 
 def read_notes(character: str | None = None, *, folder: Path | None = None) -> dict[str, Any]:
-    """Return the rules, the notes and the character files (all, or the one named)."""
+    """Return the rules, the notes and the characters.
+
+    A character's text is included when it is the one named or the only one; otherwise the list
+    has the names and labelled fields."""
     root = ensure_notes(folder)
-    char_paths = sorted((root / CHARACTERS_DIR).glob("*.md"), key=lambda p: p.stem.lower())
+    paths = _character_files(root)
+    missing = None
     if character:
         wanted = _character_path(root, character)
-        char_paths = [p for p in char_paths if p.name.lower() == wanted.name.lower()]
+        paths = [wanted] if wanted.is_file() else []
+        missing = None if paths else wanted.stem
     characters = []
-    for path in char_paths:
+    for path in paths:
         text = _read(path)
-        characters.append(
-            {
-                "name": path.stem,
-                "file": f"{CHARACTERS_DIR}/{path.name}",
-                "fields": character_fields(text),
-                "text": text,
-            }
-        )
+        entry: dict[str, Any] = {
+            "name": path.stem,
+            "file": f"{CHARACTERS_DIR}/{path.name}",
+            "fields": character_fields(text),
+        }
+        if len(paths) == 1:
+            entry["text"] = text
+        characters.append(entry)
     result: dict[str, Any] = {
         "folder": str(root),
         "rules": _read(root / "rules.md"),
         "notes": _read(root / "notes.md"),
         "characters": characters,
     }
-    if character and not characters:
-        result["missing_character"] = _character_path(root, character).stem
-        result["character_template"] = CHARACTER_TEMPLATE.format(name=result["missing_character"])
+    shown = [root / name for name in _TEMPLATES] + (paths if len(paths) == 1 else [])
+    cut = [p.name for p in shown if p.stat().st_size > MAX_FILE_BYTES]
+    if cut:
+        result["truncated"] = cut
+    if missing:
+        result["missing_character"] = missing
+        result["character_template"] = CHARACTER_TEMPLATE.format(name=missing)
     return result
 
 
-def _prune_backups(backups: Path, stem: str) -> None:
-    old = sorted(backups.glob(f"{stem}-*.md"))
+def _back_up(root: Path, target: Path, data: bytes) -> str:
+    in_root = target.parent == root
+    stem = target.stem if in_root else f"{target.parent.name}-{target.stem}"
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup = root / BACKUP_DIR / f"{stem}-{stamp}.md"
+    backup.write_bytes(data)
+    own = re.compile(re.escape(stem) + r"-\d{8}-\d{6}-\d{6}\.md")
+    old = sorted(p for p in backup.parent.iterdir() if own.fullmatch(p.name))
     for path in old[:-MAX_BACKUPS_PER_FILE]:
         path.unlink(missing_ok=True)
+    return f"{BACKUP_DIR}/{backup.name}"
 
 
 def write_notes(
@@ -232,71 +311,75 @@ def write_notes(
     fields: dict[str, str] | None = None,
     folder: Path | None = None,
 ) -> dict[str, Any]:
-    """Append to or replace one notes file, keeping a backup of the previous text.
+    """Append to or replace one notes file. Text that goes away is backed up first.
 
-    For character files, `fields` sets the labelled lines; a replace that drops all labelled
-    lines keeps the previous ones, so tools can still read them."""
+    For character files, `fields` sets the labelled lines, and a replace keeps the ones the new
+    text leaves out. Replacing with empty content resets the file to its template."""
     if mode not in ("append", "replace"):
         raise ValueError("mode must be 'append' or 'replace'.")
     root = ensure_notes(folder)
-    target = _target(root, file)
-    old = target.read_text(encoding="utf-8") if target.is_file() else ""
-    if not old and target.parent.name == CHARACTERS_DIR:
-        old = CHARACTER_TEMPLATE.format(name=target.stem)
-    is_character = target.parent.name == CHARACTERS_DIR
-    if fields and not is_character:
-        raise ValueError("fields only apply to characters/<name>.md.")
-    body = (content or "").strip()
-    if not body:
-        new = old if old.strip() else ""
-    elif mode == "append" and old.strip():
-        new = f"{old.rstrip()}\n\n{body}\n"
-    else:
-        new = f"{body}\n"
-    if is_character:
-        kept = character_fields(old)
-        if not character_fields(new) and kept and mode == "replace":
-            new = set_character_fields(new, kept, target.stem)
+    with _write_lock(root):
+        target = _target(root, file)
+        is_character = target.parent.name == CHARACTERS_DIR
+        if fields and not is_character:
+            raise ValueError("fields only apply to characters/<name>.md.")
+        template = (
+            CHARACTER_TEMPLATE.format(name=target.stem) if is_character else _TEMPLATES[target.name]
+        )
+        raw = target.read_bytes() if target.is_file() else b""
+        if len(raw) > MAX_FILE_BYTES:
+            raise ValueError(
+                f"{target.name} is over {MAX_FILE_BYTES // 1000} KB, more than this tool reads. "
+                "Ask the player to shorten it in a text editor; nothing was changed."
+            )
+        old = _decode(raw, errors="strict") or template
+        body = (content or "").strip()
+        reset = mode == "replace" and content is not None and not body
+        if not body and not fields and not reset:
+            raise ValueError("Nothing to write: give content or fields.")
+        if reset:
+            new = template
+        elif not body:
+            new = old
+        elif mode == "append":
+            new = f"{old.rstrip()}\n\n{body}\n"
+        else:
+            new = f"{body}\n"
+            if is_character:
+                named = _labelled_lines(new)
+                kept = {k: v for k, v in character_fields(old).items() if k not in named}
+                if kept:
+                    new = set_character_fields(new, kept, target.stem)
         if fields:
             new = set_character_fields(new, fields, target.stem)
-    if not new.strip():
-        raise ValueError("Nothing to write: give content or fields.")
-    if len(new.encode("utf-8")) > MAX_FILE_BYTES:
-        raise ValueError(
-            f"{target.name} would exceed {MAX_FILE_BYTES // 1000} KB; "
-            "shorten it with mode='replace'."
-        )
-    if target.is_file():
-        backups = root / BACKUP_DIR
-        backups.mkdir(exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        in_root = target.parent == root
-        backup_stem = target.stem if in_root else f"{target.parent.name}-{target.stem}"
-        (backups / f"{backup_stem}-{stamp}.md").write_text(old, encoding="utf-8")
-        _prune_backups(backups, backup_stem)
-    target.write_text(new, encoding="utf-8")
-    result: dict[str, Any] = {
-        "ok": True,
-        "file": str(target.relative_to(root)).replace("\\", "/"),
-        "mode": mode,
-        "bytes": len(new.encode("utf-8")),
-    }
-    if target.parent.name == CHARACTERS_DIR:
+        size = len(new.encode("utf-8"))
+        if size > MAX_FILE_BYTES:
+            raise ValueError(
+                f"{target.name} would exceed {MAX_FILE_BYTES // 1000} KB; "
+                "shorten it with mode='replace'."
+            )
+        result: dict[str, Any] = {
+            "ok": True,
+            "file": target.relative_to(root).as_posix(),
+            "mode": mode,
+            "bytes": size,
+        }
+        if raw and not new.startswith(old.rstrip()):
+            result["backup"] = _back_up(root, target, raw)
+        newline = "\r\n" if b"\r\n" in raw else "\n"
+        _replace_file(target, new.replace("\n", newline).encode("utf-8"))
+    if is_character:
         result["fields"] = character_fields(new)
     return result
 
 
 def _existing_characters(folder: Path | None = None) -> list[tuple[str, dict[str, str]]]:
     """Name and fields of each character file, without creating anything."""
-    chars = (folder or notes_dir()) / CHARACTERS_DIR
-    if not chars.is_dir():
-        return []
     out = []
-    for path in sorted(chars.glob("*.md"), key=lambda p: p.stem.lower()):
-        try:
-            out.append((path.stem, character_fields(_read(path))))
-        except OSError:
-            continue
+    with suppress(OSError):  # an unreadable folder must not break a price check or an import
+        for path in _character_files(folder or notes_dir()):
+            with suppress(OSError):
+                out.append((path.stem, character_fields(_read(path))))
     return out
 
 
@@ -305,30 +388,20 @@ def trade_accounts(folder: Path | None = None) -> list[str]:
     seen: dict[str, None] = {}
     for _name, fields in _existing_characters(folder):
         for account in fields.get("trade_account", "").split(","):
-            if account.strip():
+            if account.strip() and account.strip().lower() != "none":
                 seen.setdefault(account.strip(), None)
     return list(seen)
 
 
 def character_for_build(build_name: str, folder: Path | None = None) -> dict[str, Any] | None:
-    """The character file whose `PoB build` line or file name matches a PoB2 build name."""
-    wanted = build_name.strip().lower()
-    for name, fields in _existing_characters(folder):
-        if wanted in (fields.get("pob_build", "").strip().lower(), name.lower()):
-            return {"name": name, "fields": fields}
-    return None
-
-
-_CAMPAIGN_STAGE = re.compile(r"\b(act|interlude|campaign)\b", re.IGNORECASE)
-
-
-def stage_check(stage: str, resistance_penalty: int | None) -> str | None:
-    """Warn when the notes put the character in the campaign but PoB2 uses the Endgame
-    penalty. PoB2's act labels do not always match the game, so only this clear case warns."""
-    if resistance_penalty == -60 and _CAMPAIGN_STAGE.search(stage):
-        return (
-            f"Notes say stage '{stage}', but PoB2 uses the Endgame (-60%) resistance penalty: "
-            "resistances show lower than in game. Set the penalty that matches the in-game "
-            "character sheet in PoB2 Configuration."
-        )
-    return None
+    """The character whose `PoB build` line, or else whose file name, matches a PoB2 build name.
+    Several with the same `PoB build` count as no match."""
+    wanted = build_name.strip().removesuffix(".xml")
+    known = _existing_characters(folder)
+    by_line = [
+        c for c in known if _same_name(c[1].get("pob_build", "").removesuffix(".xml"), wanted)
+    ]
+    matches = by_line or [c for c in known if _same_name(c[0], wanted)]
+    if not wanted or len(matches) != 1:
+        return None
+    return {"name": matches[0][0], "fields": matches[0][1]}

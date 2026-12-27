@@ -266,7 +266,8 @@ def get_mcp_server(profile: str | None = None) -> Any:
             "Call poe2_notes before advice on the player's build, gear, trading or campaign and "
             "follow their rules.md. Save lasting facts (new character, stage, budget, build "
             "guide, likes and dislikes) with poe2_notes(action='write') and say in one line "
-            "what you saved; ask first when unsure it is worth keeping."
+            "what you saved; ask first when unsure it is worth keeping. "
+            "Change rules.md only when the player asks."
         ),
         website_url=REPO_URL,
     )
