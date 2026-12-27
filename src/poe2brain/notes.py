@@ -145,7 +145,8 @@ def ensure_notes(folder: Path | None = None) -> Path:
     for name in (*_TEMPLATES, CHARACTERS_DIR, BACKUP_DIR, f"{BACKUP_DIR}/.lock"):
         _check_inside(root, root / name)
     (root / CHARACTERS_DIR).mkdir(parents=True, exist_ok=True)
-    if not all((root / name).exists() for name in _TEMPLATES):
+    # os.path: unlike Path.exists(), it does not raise when a file being swapped is denied.
+    if not all(os.path.exists(root / name) for name in _TEMPLATES):
         with _write_lock(root):
             for name, template in _TEMPLATES.items():
                 if not (root / name).exists():
@@ -316,9 +317,10 @@ def _read(path: Path) -> str:
 def _character_files(root: Path) -> list[Path]:
     folder = root / CHARACTERS_DIR
     # Windows: a listing can leave out a file that is being swapped at that very moment.
-    listed = {*folder.glob("*.md"), *folder.glob("*.md")}
-    found = [p for p in listed if not p.is_dir()]
-    files = (p for p in found if _briefly(p.is_file) and _is_inside(root, p))
+    listed = set(folder.glob("*.md"))
+    time.sleep(0.02)
+    listed.update(folder.glob("*.md"))
+    files = (p for p in listed if _briefly(p.is_file) and _is_inside(root, p))
     return sorted(files, key=lambda p: (p.stem.lower(), p.stem))
 
 

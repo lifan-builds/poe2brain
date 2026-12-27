@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -194,8 +195,31 @@ def test_a_character_left_out_of_one_listing_is_still_found(
         calls.append(pattern)
         return [p for p in real(self, pattern) if len(calls) != left_out_of or p.stem != "Witch"]
 
+    waits: list[int] = []
+    monkeypatch.setattr(notes.time, "sleep", lambda _seconds: waits.append(len(calls)))
     monkeypatch.setattr(Path, "glob", glob)
     assert [c["name"] for c in poe2_notes()["characters"]] == ["Anna", "Witch"]
+    assert waits == [1]  # a pause between the two, so both cannot fall into the same gap
+
+
+def test_a_file_denied_for_a_moment_does_not_stop_a_read(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before Python 3.14 these two raise when Windows denies access to a file being swapped."""
+    poe2_notes(action="write", character="Witch", content="x", fields={"trade_account": "Me#1"})
+
+    def denied(real: Callable[..., bool]) -> Callable[..., bool]:
+        def check(self: Path) -> bool:
+            if self.suffix == ".md":
+                raise PermissionError(13, "Access is denied", str(self))
+            return real(self)
+
+        return check
+
+    monkeypatch.setattr(Path, "exists", denied(Path.exists))
+    monkeypatch.setattr(Path, "is_dir", denied(Path.is_dir))
+    assert [c["name"] for c in poe2_notes()["characters"]] == ["Witch"]
+    assert notes.trade_accounts() == ["Me#1"]
 
 
 def test_names_that_differ_only_in_case_keep_their_order(
