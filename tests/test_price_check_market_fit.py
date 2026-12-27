@@ -208,14 +208,25 @@ def test_level_60_items_are_not_leveling_items() -> None:
     assert "lvl" not in filters and not notes
 
 
-def test_no_notes_module_means_no_accounts(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_notes_module_means_no_accounts(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     import sys
+    from types import SimpleNamespace
 
     from poe2brain.trade.market_fit import OWN_ACCOUNT_ENV, resolve_own_accounts
 
     monkeypatch.delenv(OWN_ACCOUNT_ENV, raising=False)
     monkeypatch.setitem(sys.modules, "poe2brain.notes", None)  # import fails like when absent
     assert resolve_own_accounts(None) == []
+    assert not caplog.records
+
+    def broken() -> list[str]:
+        raise OSError("disk gone")
+
+    monkeypatch.setitem(sys.modules, "poe2brain.notes", SimpleNamespace(trade_accounts=broken))
+    assert resolve_own_accounts(None) == []
+    assert "disk gone" in caplog.text
 
 
 def _entry(**reqs: int) -> dict[str, Any]:

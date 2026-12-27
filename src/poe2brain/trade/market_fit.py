@@ -10,6 +10,7 @@ are items the buyer could never use, and the estimate comes out far too low.
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -23,6 +24,8 @@ LEVELING_LEVEL_CAP = 60
 LEVEL_MARGIN = 5
 
 OWN_ACCOUNT_ENV = "POE2BRAIN_PLAYER_ACCOUNT"
+
+_LOG = logging.getLogger(__name__)
 
 _GEAR_PREFIXES = ("armour.", "weapon.", "accessory.")
 _ATTR_KEYS = (("strength", "str"), ("dexterity", "dex"), ("intelligence", "int"))
@@ -128,9 +131,12 @@ def needs_other_attributes(raw_entry: Any, allowed: frozenset[str]) -> bool:
 def _notes_trade_accounts() -> list[str]:
     try:
         from poe2brain.notes import trade_accounts  # optional: player notes
-    except ImportError:
+
+        return trade_accounts()
+    except Exception as exc:  # a price check must not fail because of the notes
+        if not (isinstance(exc, ModuleNotFoundError) and exc.name == "poe2brain.notes"):
+            _LOG.warning("Player notes could not be read, own listings may count: %s", exc)
         return []
-    return trade_accounts()
 
 
 def split_own_listings(
