@@ -1061,12 +1061,15 @@ return function(ctx)
 	function ctx.skillLostWithItem(build, groupIndex, slotName, previous, item)
 		local tab, groups = build.itemsTab, build.skillsTab.socketGroupList
 		local group = groups[groupIndex]
-		local gone = {}
-		if previous then gone[previous.modSource] = true end
 		local offhandSlot = slotName:gsub("^Weapon 1", "Weapon 2")
 		local offhand = offhandSlot ~= slotName and tab.items[tab.slots[offhandSlot].selItemId]
-		if offhand and displacesOffhand(tab, slotName, item, offhand, offhandSlot) then gone[offhand.modSource] = true end
-		if not (group and gone[group.source] and (group.slot == slotName or group.slot == offhandSlot)) then return nil end
+		if offhand and not displacesOffhand(tab, slotName, item, offhand, offhandSlot) then offhand = nil end
+		-- An off-hand shared with another weapon set stays there.
+		local function isGone(g)
+			return previous and g.source == previous.modSource
+				or offhand and g.source == offhand.modSource and g.slot == offhandSlot
+		end
+		if not (group and isGone(group) and (group.slot == slotName or group.slot == offhandSlot)) then return nil end
 		for _, grant in ipairs(item.grantedSkills) do
 			if grant.skillId == group.gemList[1].skillId then return nil end
 		end
@@ -1074,7 +1077,7 @@ return function(ctx)
 		local flag = "set" .. (ctx.slotWeaponSetNumber(slotName) or build.calcsTab.mainEnv.weaponSet)
 		local last = true
 		for _, other in ipairs(groups) do
-			if not gone[other.source] and other.enabled then
+			if not isGone(other) and other.enabled then
 				for _, otherGem in ipairs(other.gemList) do
 					if otherGem.skillId == gem.skillId and otherGem.enabled then
 						if other[flag] ~= false then return nil end

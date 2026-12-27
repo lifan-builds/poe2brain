@@ -7,6 +7,7 @@ A minion main skill that is not usable in weapon set 2 crashed PoB2 on every che
 grant the main skill was graded by the DPS of a skill the character would no longer have.
 """
 
+import re
 from collections.abc import Iterator
 
 import pytest
@@ -206,3 +207,24 @@ def test_gem_main_skill_is_never_lost_and_two_handers_drop_the_shield(svc: Build
     staff = svc.diff_item(STAFF, target_slot="Weapon 1", slot="spark")
     assert not staff.loses_main_skill
     assert staff.total_ehp_pct < -1
+
+
+def test_an_off_hand_shared_with_the_other_set_stays_there(svc: BuildService) -> None:
+    svc.create_character("Witch", level=88, slot="shared", name="Shared off-hand")
+    svc.set_gem_links(["Spark"], slot="shared", set_main=False, include_in_full_dps=False)
+    svc.equip_item(WAND, target_slot="Weapon 1", slot="shared")
+    svc.equip_item(FOCUS, target_slot="Weapon 2", slot="shared")
+    xml = svc.export_build("shared", fmt="xml")
+    item_id = re.search(r'<Slot[^>]*name="Weapon 2"[^>]*>', xml)[0]
+    item_id = re.search(r'itemId="\d+"', item_id)[0]
+    swap = re.search(r'<Slot[^>]*name="Weapon 2 Swap"[^>]*>', xml)[0]
+    xml = xml.replace(swap, re.sub(r'itemId="\d+"', item_id, swap))
+    svc.load_build(xml, slot="shared")
+    groups = svc.inspect_build(slot="shared")["skills"]["socketGroups"]
+    assert {g["slot"] for g in groups if g["sourceItemName"]} == {"Weapon 2", "Weapon 2 Swap"}
+    xml = svc.export_build("shared", fmt="xml")
+    group = _group(svc, "shared", "Chaos Bolt", "Weapon 2")
+    svc.load_build(xml, slot="shared", skill_group=group)
+    staff = svc.diff_item(STAFF, target_slot="Weapon 1", slot="shared")
+    assert not staff.loses_main_skill
+    assert staff.full_dps_after == 0
