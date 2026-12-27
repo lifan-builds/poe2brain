@@ -112,7 +112,7 @@ def test_set_two_without_the_main_skill_names_the_measured_one(svc: BuildService
 
 def test_minion_gem_limited_to_set_one(svc: BuildService) -> None:
     svc.create_character("Witch", level=88, slot="gem", name="Limited")
-    svc.set_gem_links(["Raging Spirits"], slot="gem", set_main=True)
+    svc.set_gem_links(["Raging Spirits"], slot="gem", set_main=True, include_in_full_dps=False)
     index = _group(svc, "gem", "Raging Spirits")
     xml = svc.export_build("gem", fmt="xml")
     limited = xml.replace('set2="true"', 'set2="false"').replace('set3="true"', 'set3="false"')
@@ -120,19 +120,25 @@ def test_minion_gem_limited_to_set_one(svc: BuildService) -> None:
     svc.load_build(limited, slot="gem", skill_group=index)
     with pytest.raises(Exception, match="no other skill is"):
         svc.diff_item(WAND, target_slot="Weapon 1 Swap", slot="gem")
-    svc.set_gem_links(["Spark"], slot="gem", set_main=False)
+    svc.set_gem_links(["Spark"], slot="gem", set_main=False, include_in_full_dps=False)
     diff = svc.diff_item(WAND, target_slot="Weapon 1 Swap", slot="gem")
     assert any("Raging Spirits is not usable in weapon set 2" in w for w in diff.warnings)
 
 
-@pytest.mark.parametrize("weapon_slot", ["Weapon 1", "Weapon 1 Swap"])
-def test_weapon_without_the_main_skill_is_a_downgrade(svc: BuildService, weapon_slot: str) -> None:
-    diff = svc.diff_item(WAND, target_slot=weapon_slot, slot="both")
+def test_weapon_without_the_main_skill_is_a_downgrade(svc: BuildService) -> None:
+    diff = svc.diff_item(WAND, target_slot="Weapon 1", slot="one")
     assert diff.loses_main_skill and diff.is_brick
     assert diff.item_fit and diff.item_fit["verdict"] == "downgrade"
-    assert any("ignore the DPS after the swap" in w for w in diff.warnings)
-    kept = svc.diff_item(SCEPTRE.format(name="D", damage=80), target_slot=weapon_slot, slot="both")
+    assert any("Skeletal Warrior is granted by the replaced item" in w for w in diff.warnings)
+    kept = svc.diff_item(SCEPTRE.format(name="D", damage=80), target_slot="Weapon 1", slot="one")
     assert not kept.loses_main_skill
+
+
+@pytest.mark.parametrize("weapon_slot", ["Weapon 1", "Weapon 1 Swap"])
+def test_a_second_weapon_still_grants_the_main_skill(svc: BuildService, weapon_slot: str) -> None:
+    diff = svc.diff_item(WAND, target_slot=weapon_slot, slot="both")
+    assert not diff.loses_main_skill
+    assert any("ignore the DPS after the swap" in w for w in diff.warnings)
 
 
 def test_gem_main_skill_is_never_lost_and_two_handers_drop_the_shield(svc: BuildService) -> None:

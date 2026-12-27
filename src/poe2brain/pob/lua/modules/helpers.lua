@@ -1012,44 +1012,58 @@ return function(ctx)
 		return ws ~= nil and ws ~= (tonumber(activeSet) or 1)
 	end
 
-	-- PoB2 crashes when a minion main skill is not usable in the calculated weapon set (granted by
-	-- another set's weapon, or limited to that set). Returns the group to measure instead and whether
-	-- it is the same skill: that skill in this set, else the first usable group (false without one).
-	-- nil keeps the main skill.
+	local function selectedGem(group)
+		local skill = group.displaySkillList and group.displaySkillList[group.mainActiveSkill or 1]
+		return skill and skill.activeEffect.srcInstance or group.gemList[1]
+	end
+
+	local function gemName(gem)
+		return gem.gemData and gem.gemData.name or gem.nameSpec or gem.skillId
+	end
+
+	-- PoB2 crashes when an enabled minion main skill is not usable in the calculated weapon set
+	-- (granted by another set's weapon, or limited to that set). Returns the group to measure instead:
+	-- that skill in this set, else the first usable group (false without one), and for another skill
+	-- the names of the main and the measured skill. nil keeps the main skill.
 	function ctx.minionGroupForWeaponSet(build, weaponSet)
 		local groups, flag = build.skillsTab.socketGroupList, "set" .. weaponSet
 		local main, skill = groups[build.mainSocketGroup], build.calcsTab.mainEnv.player.mainSkill
-		if not (main and skill and skill.minion) or main[flag] ~= false then return nil end
-		local skillId = main.gemList[1].skillId
-		local fallback
+		if not (main and main.enabled and skill and skill.minion) or main[flag] ~= false then return nil end
+		local mainGem = skill.activeEffect.srcInstance or main.gemList[1]
+		local fallback, fallbackGem
 		for i, group in ipairs(groups) do
-			local gem = group.gemList[1]
-			if gem and group.enabled and group[flag] ~= false then
-				if gem.skillId == skillId then return i, true end
-				fallback = fallback or i
+			local gem = group.gemList[1] and selectedGem(group)
+			if gem and gem.enabled and group.enabled and group[flag] ~= false then
+				if gem.skillId == mainGem.skillId then return i end
+				if not fallback then fallback, fallbackGem = i, gem end
 			end
 		end
-		return fallback or false, false
+		return fallback or false, gemName(mainGem), fallback and gemName(fallbackGem)
 	end
 
-	-- Name of the measured skill if only the replaced item grants it.
+	-- Name of the group's skill if it goes away with the replaced item, and whether the character
+	-- has no other source of it. A granted group does not survive without its grant.
 	function ctx.skillLostWithItem(build, groupIndex, slotName, previous, item)
 		local groups = build.skillsTab.socketGroupList
 		local group = groups[groupIndex]
 		if not (previous and group and group.slot == slotName and group.source == previous.modSource) then return nil end
-		local gem = group.gemList[1]
 		for _, grant in ipairs(item.grantedSkills) do
-			if grant.skillId == gem.skillId then return nil end
+			if grant.skillId == group.gemList[1].skillId then return nil end
 		end
+		local gem = selectedGem(group)
+		local flag = "set" .. (ctx.slotWeaponSetNumber(slotName) or build.calcsTab.mainEnv.weaponSet)
+		local last = true
 		for _, other in ipairs(groups) do
-			if not other.source and other.gemList[1] and other.gemList[1].skillId == gem.skillId then return nil end
+			if other.source ~= group.source and other.enabled then
+				for _, otherGem in ipairs(other.gemList) do
+					if otherGem.skillId == gem.skillId and otherGem.enabled then
+						if other[flag] ~= false then return nil end
+						last = false
+					end
+				end
+			end
 		end
-		return ctx.groupSkillName(group)
-	end
-
-	function ctx.groupSkillName(group)
-		local gem = group.gemList[1]
-		return gem.gemData and gem.gemData.name or gem.nameSpec or gem.skillId
+		return gemName(gem), last
 	end
 
 	ctx.jsonObj = jsonObj

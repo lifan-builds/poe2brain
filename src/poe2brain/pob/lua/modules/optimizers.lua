@@ -841,9 +841,8 @@ return function(ctx)
 		local activeSet = ctx.getActiveWeaponSet(build)
 		local alternate = weaponSet and (weaponSet ~= activeSet or weaponSet ~= build.calcsTab.mainEnv.weaponSet)
 		local calcFunc, baseOut, baseStats, newOut
-		local mainGroup, sameSkill
-		if alternate then mainGroup, sameSkill = ctx.minionGroupForWeaponSet(build, weaponSet) end
-		local groups = build.skillsTab.socketGroupList
+		local mainGroup, mainSkill, measuredSkill
+		if alternate then mainGroup, mainSkill, measuredSkill = ctx.minionGroupForWeaponSet(build, weaponSet) end
 		if mainGroup == false then
 			return {
 				ok = false,
@@ -854,15 +853,11 @@ return function(ctx)
 				baseName = item.baseName,
 				error = string.format(
 					"Main skill %s is not usable in weapon set %d and no other skill is; add one to compare items there",
-					ctx.groupSkillName(groups[build.mainSocketGroup]), weaponSet
+					mainSkill, weaponSet
 				),
 			}
 		end
-		local lostSkill = ctx.skillLostWithItem(build, mainGroup or build.mainSocketGroup, targetSlot, curItem, item)
-		local substitute = mainGroup and not sameSkill and string.format(
-			"Main skill %s is not usable in weapon set %d; DPS before and after is for %s",
-			ctx.groupSkillName(groups[build.mainSocketGroup]), weaponSet, ctx.groupSkillName(groups[mainGroup])
-		)
+		local lostSkill, lastSource = ctx.skillLostWithItem(build, mainGroup or build.mainSocketGroup, targetSlot, curItem, item)
 		if alternate then
 			-- Full DPS resolves shared socket groups from the item tab, independently of the override.
 			ctx.setActiveWeaponSet(build, weaponSet)
@@ -921,7 +916,11 @@ return function(ctx)
 			comp.after = selectedStats(newOut, fields)
 		end
 		local warnings = (batchCtx and batchCtx.skipWarnings) and {} or collectSwapWarnings(baseOut, newOut, item)
-		if substitute then warnings[#warnings + 1] = substitute end
+		if measuredSkill and safeNum(baseOut.FullDPS, 0) == 0 then
+			warnings[#warnings + 1] = string.format(
+				"Main skill %s is not usable in weapon set %d; DPS before and after is for %s", mainSkill, weaponSet, measuredSkill
+			)
+		end
 		if lostSkill then
 			warnings[#warnings + 1] = string.format(
 				"%s is granted by the replaced item and not by the new one; ignore the DPS after the swap", lostSkill
@@ -950,7 +949,7 @@ return function(ctx)
 			delta = comp.delta,
 			pctChange = comp.pctChange,
 			warnings = warnings,
-			mainSkillLost = lostSkill or dkjson.null,
+			mainSkillLost = not mainGroup and lastSource and lostSkill or dkjson.null,
 		}
 	end
 
