@@ -166,7 +166,7 @@ def _write_lock(root: Path) -> Iterator[None]:
             try:
                 msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)  # gives up after ten seconds
             except OSError as exc:
-                raise TimeoutError(
+                raise BlockingIOError(
                     "Another AI client is saving notes right now; nothing was changed. Try again."
                 ) from exc
         else:

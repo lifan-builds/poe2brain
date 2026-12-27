@@ -230,6 +230,7 @@ def test_a_lock_held_for_long_is_explained(folder: Path, monkeypatch: pytest.Mon
     monkeypatch.setitem(sys.modules, "msvcrt", fake)
     failed = poe2_notes(action="write", file="notes.md", content="x")
     assert "Another AI client is saving" in str(failed["error"])
+    assert "HTTP" not in failed["error_code"]
 
 
 def test_text_is_on_the_disk_before_a_file_gets_its_name(
