@@ -341,12 +341,16 @@ def _back_up(root: Path, target: Path, data: bytes) -> Path:
     stem = target.stem if in_root else f"{target.parent.name}-{target.stem}"
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup = root / BACKUP_DIR / f"{stem}-{stamp}.md"
+    # Private from the first byte, and under its final name only when it is complete.
+    fd, tmp = tempfile.mkstemp(dir=backup.parent, prefix=".", suffix=".tmp")
     try:
-        backup.write_bytes(data)
-        os.chmod(backup, target.stat().st_mode & 0o777)  # as private as the file itself
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+        os.chmod(tmp, target.stat().st_mode & 0o777)
+        os.replace(tmp, backup)
     except BaseException:
         with suppress(OSError):
-            backup.unlink(missing_ok=True)
+            os.unlink(tmp)
         raise
     return backup
 

@@ -514,16 +514,18 @@ def test_trouble_with_backups_keeps_saves_and_reports_right(
         saved = poe2_notes(action="write", file="notes.md", content="new", mode="replace")
     assert saved["ok"] and (folder / saved["backup"]).is_file()
     before = _backups(folder, "notes")
-    write = Path.write_bytes
+    real_open = os.fdopen
 
-    def disk_full(self: Path, data: bytes) -> int:
-        write(self, data[:3])
+    def disk_full(fd: int, mode: str) -> object:
+        with real_open(fd, mode) as file:
+            file.write(b"par")
         raise OSError("No space left on device")
 
-    monkeypatch.setattr(Path, "write_bytes", disk_full)
+    monkeypatch.setattr(notes.os, "fdopen", disk_full)
     assert "error" in poe2_notes(action="write", file="notes.md", content="x", mode="replace")
     assert _backups(folder, "notes") == before
     assert (folder / "notes.md").read_text(encoding="utf-8") == "new\n"
+    assert not [p for p in folder.rglob("*.tmp")]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
@@ -538,3 +540,20 @@ def test_new_files_and_backups_are_private_to_the_player(folder: Path) -> None:
     saved = poe2_notes(action="write", file="notes.md", content="other", mode="replace")
     assert (folder / "notes.md").stat().st_mode & 0o777 == 0o640
     assert (folder / saved["backup"]).stat().st_mode & 0o777 == 0o640
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_a_backup_is_private_before_it_has_any_text(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    poe2_notes()
+    modes: list[int] = []
+    real_open = os.fdopen
+
+    def look_first(fd: int, mode: str) -> object:
+        modes.append(os.fstat(fd).st_mode & 0o777)
+        return real_open(fd, mode)
+
+    monkeypatch.setattr(notes.os, "fdopen", look_first)
+    assert "backup" in poe2_notes(action="write", file="notes.md", content="x", mode="replace")
+    assert modes == [0o600, 0o600]
