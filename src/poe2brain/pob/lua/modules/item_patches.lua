@@ -1102,7 +1102,6 @@ return function(ctx)
 			error("Item '" .. item.baseName .. "' does not fit passive socket '" .. targetSlot .. "'", 0)
 		end
 		ctx.pushUndoSnapshot(entry)
-		local mainSkill = ctx.captureMainSkill()
 		build.itemsTab:AddItem(item, true)
 		local slots = params.replaceShared and ctx.sharedWeaponSlots(targetSlot) or { targetSlot }
 		for _, slot in ipairs(slots) do
@@ -1111,12 +1110,8 @@ return function(ctx)
 		if params.active ~= nil then
 			build.itemsTab.slots[targetSlot].active = (params.active == true)
 		end
-		ctx.refreshBuild()
-		local skillReport = ctx.restoreMainSkill(mainSkill)
 		ctx.finalizeSlotMutation(entry)
 		return {
-			grantedSkill = skillReport.grantedSkill or dkjson.null,
-			mainSkillLost = skillReport.mainSkillLost or dkjson.null,
 			ok = true,
 			slot = slotName,
 			rev = entry.rev,
@@ -1140,13 +1135,9 @@ return function(ctx)
 			error("Unknown equipment slot '" .. tostring(params.targetSlot) .. "'", 0)
 		end
 		ctx.pushUndoSnapshot(entry)
-		local mainSkill = ctx.captureMainSkill()
 		ctrl:SetSelItemId(0)
-		ctx.refreshBuild()
-		local skillReport = ctx.restoreMainSkill(mainSkill)
 		ctx.finalizeSlotMutation(entry)
 		return {
-			mainSkillLost = skillReport.mainSkillLost or dkjson.null,
 			ok = true,
 			slot = slotName,
 			rev = entry.rev,

@@ -1,14 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Evaluating an item in another weapon set when the main skill comes from a weapon.
+"""Item checks on builds whose main skill is granted by a weapon.
 
-A minion build whose main skill is granted by the weapon in set 1 (a Rattling Sceptre's
-Skeletal Warrior) crashed PoB2 on every item check in set 2 (`Weapon 1 Swap`):
-CalcPerform.lua initMinionModDB: attempt to index field 'modDB' (a nil value). The set-1
-weapon's skill does not exist while set 2 is calculated.
+A minion main skill that is not usable in weapon set 2 crashed PoB2 on every check there
+(CalcPerform.lua initMinionModDB: attempt to index field 'modDB'). A weapon that does not
+grant the main skill was graded by the DPS of a skill the character would no longer have.
 """
-
-from __future__ import annotations
 
 from collections.abc import Iterator
 
@@ -26,13 +23,32 @@ Grants Skill: Level 18 Skeletal Warrior Minion
 Allies in your Presence deal {damage}% increased Damage
 +30 to Intelligence"""
 
+WAND = """Rarity: RARE
+Plain Wand
+Withered Wand
+Implicits: 0
++10 to Intelligence"""
 
-def _warrior_group(svc: BuildService, slot: str, weapon_slot: str) -> int:
+SHIELD = """Rarity: RARE
+Test Shield
+Splintered Tower Shield
+Implicits: 0
++60 to maximum Life
++30% to Fire Resistance"""
+
+STAFF = """Rarity: RARE
+Test Staff
+Ashen Staff
+Implicits: 1
+Grants Skill: Level 5 Firebolt
++10 to Intelligence"""
+
+
+def _group(svc: BuildService, slot: str, skill: str, weapon_slot: str | None = None) -> int:
     for group in svc.inspect_build(slot=slot)["skills"]["socketGroups"]:
-        names = [g["name"] for g in group["gems"]]
-        if group.get("slot") == weapon_slot and "Skeletal Warrior" in names:
+        if group.get("slot") == weapon_slot and any(g["name"] == skill for g in group["gems"]):
             return int(group["index"])
-    raise AssertionError(f"no Skeletal Warrior group from {weapon_slot}")
+    raise AssertionError(f"no {skill} group from {weapon_slot}")
 
 
 @pytest.fixture(scope="module")
@@ -48,34 +64,79 @@ def svc(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BuildService]:
     )
     try:
         service.create_character("Witch", level=88, slot="seed", name="Two Sets")
+        service.set_gem_links(["Spark"], slot="seed", set_main=False, include_in_full_dps=False)
         service.equip_item(SCEPTRE.format(name="A", damage=74), target_slot="Weapon 1", slot="seed")
+        service.equip_item(SHIELD, target_slot="Weapon 2", slot="seed")
+        xml = service.export_build("seed", fmt="xml")
+        group = _group(service, "seed", "Skeletal Warrior", "Weapon 1")
+        service.load_build(xml, slot="one", skill_group=group)
+        service.load_build(xml, slot="spark", skill_group=_group(service, "seed", "Spark"))
         service.equip_item(
             SCEPTRE.format(name="B", damage=40), target_slot="Weapon 1 Swap", slot="seed"
         )
         xml = service.export_build("seed", fmt="xml")
-        group = _warrior_group(service, "seed", "Weapon 1")
-        service.load_build(xml, slot="main", skill_group=group)
+        group = _group(service, "seed", "Skeletal Warrior", "Weapon 1")
+        service.load_build(xml, slot="both", skill_group=group)
         yield service
     finally:
         service.close()
         mp.undo()
 
 
-def test_item_check_in_set_two_with_a_set_one_weapon_skill(svc: BuildService) -> None:
-    stats = svc.get_stats(slot="main")
+def test_set_two_measures_the_same_skill_and_leaves_the_build_alone(svc: BuildService) -> None:
+    before = svc.export_build("both", fmt="xml")
+    stats = svc.get_stats(slot="both")
     assert stats.main_skill and "Skeletal Warrior" in stats.main_skill
-    diff = svc.diff_item(
-        SCEPTRE.format(name="C", damage=60), target_slot="Weapon 1 Swap", slot="main"
+    copy = svc.diff_item(
+        SCEPTRE.format(name="B", damage=40), target_slot="Weapon 1 Swap", slot="both"
     )
-    assert diff.full_dps_after is not None
-    after = svc.get_stats(slot="main")
-    assert after.main_skill == stats.main_skill
-    assert after.effective_dps == pytest.approx(stats.effective_dps)
+    assert copy.full_dps_before > 0
+    assert copy.full_dps_pct == pytest.approx(0.0, abs=0.01)
+    assert not copy.loses_main_skill
+    better = svc.diff_item(
+        SCEPTRE.format(name="C", damage=60), target_slot="Weapon 1 Swap", slot="both"
+    )
+    assert better.full_dps_pct > 1
+    assert not any("is not usable in weapon set" in w for w in better.warnings)
+    assert svc.export_build("both", fmt="xml") == before
+    assert svc.get_stats(slot="both").effective_dps == pytest.approx(stats.effective_dps)
 
 
-def test_copy_of_the_set_two_weapon_scores_zero(svc: BuildService) -> None:
-    diff = svc.diff_item(
-        SCEPTRE.format(name="B", damage=40), target_slot="Weapon 1 Swap", slot="main"
-    )
-    assert diff.full_dps_pct == pytest.approx(0.0, abs=0.01)
+def test_set_two_without_the_main_skill_names_the_measured_one(svc: BuildService) -> None:
+    before = svc.export_build("one", fmt="xml")
+    diff = svc.diff_item(WAND, target_slot="Weapon 1 Swap", slot="one")
+    assert any("Skeletal Warrior is not usable in weapon set 2" in w for w in diff.warnings)
     assert not diff.loses_main_skill
+    assert svc.export_build("one", fmt="xml") == before
+
+
+def test_minion_gem_limited_to_set_one(svc: BuildService) -> None:
+    svc.create_character("Witch", level=88, slot="gem", name="Limited")
+    svc.set_gem_links(["Raging Spirits"], slot="gem", set_main=True)
+    index = _group(svc, "gem", "Raging Spirits")
+    xml = svc.export_build("gem", fmt="xml")
+    limited = xml.replace('set2="true"', 'set2="false"').replace('set3="true"', 'set3="false"')
+    assert limited != xml
+    svc.load_build(limited, slot="gem", skill_group=index)
+    with pytest.raises(Exception, match="no other skill is"):
+        svc.diff_item(WAND, target_slot="Weapon 1 Swap", slot="gem")
+    svc.set_gem_links(["Spark"], slot="gem", set_main=False)
+    diff = svc.diff_item(WAND, target_slot="Weapon 1 Swap", slot="gem")
+    assert any("Raging Spirits is not usable in weapon set 2" in w for w in diff.warnings)
+
+
+@pytest.mark.parametrize("weapon_slot", ["Weapon 1", "Weapon 1 Swap"])
+def test_weapon_without_the_main_skill_is_a_downgrade(svc: BuildService, weapon_slot: str) -> None:
+    diff = svc.diff_item(WAND, target_slot=weapon_slot, slot="both")
+    assert diff.loses_main_skill and diff.is_brick
+    assert diff.item_fit and diff.item_fit["verdict"] == "downgrade"
+    assert any("ignore the DPS after the swap" in w for w in diff.warnings)
+    kept = svc.diff_item(SCEPTRE.format(name="D", damage=80), target_slot=weapon_slot, slot="both")
+    assert not kept.loses_main_skill
+
+
+def test_gem_main_skill_is_never_lost_and_two_handers_drop_the_shield(svc: BuildService) -> None:
+    assert not svc.diff_item(WAND, target_slot="Weapon 1", slot="spark").loses_main_skill
+    staff = svc.diff_item(STAFF, target_slot="Weapon 1", slot="spark")
+    assert not staff.loses_main_skill
+    assert staff.total_ehp_pct < -1

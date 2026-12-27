@@ -1012,43 +1012,50 @@ return function(ctx)
 		return ws ~= nil and ws ~= (tonumber(activeSet) or 1)
 	end
 
-	ctx.jsonObj = jsonObj
-	ctx.getWeaponSetCount = getWeaponSetCount
-	ctx.getActiveWeaponSet = getActiveWeaponSet
-	-- Index of a socket group to use as main skill while weapon set `weaponSet` is calculated,
-	-- or nil to keep the current one. Needed when the main skill is granted by (or socketed in)
-	-- a weapon of another set: that skill has no minion or stats in this set.
-	local function mainGroupForWeaponSet(build, weaponSet)
-		local groups = build.skillsTab and build.skillsTab.socketGroupList or {}
-		local idx = tonumber(build.mainSocketGroup)
-		local main = idx and groups[idx]
-		if not main then return nil end
-		local mainSet = main.slot and slotWeaponSetNumber(main.slot)
-		if not mainSet or mainSet == weaponSet then return nil end
-		local gem = main.gemList and main.gemList[1]
-		local skillId = gem and gem.skillId
-		local function enabledInSet(g)
-			if weaponSet == 1 then return g.set1 ~= false end
-			if weaponSet == 2 then return g.set2 ~= false end
-			-- Omitted set3 follows SkillsTab: off when set1 or set2 is off.
-			return g.set3 == true or (g.set3 == nil and g.set1 ~= false and g.set2 ~= false)
-		end
+	-- PoB2 crashes when a minion main skill is not usable in the calculated weapon set (granted by
+	-- another set's weapon, or limited to that set). Returns the group to measure instead and whether
+	-- it is the same skill: that skill in this set, else the first usable group (false without one).
+	-- nil keeps the main skill.
+	function ctx.minionGroupForWeaponSet(build, weaponSet)
+		local groups, flag = build.skillsTab.socketGroupList, "set" .. weaponSet
+		local main, skill = groups[build.mainSocketGroup], build.calcsTab.mainEnv.player.mainSkill
+		if not (main and skill and skill.minion) or main[flag] ~= false then return nil end
+		local skillId = main.gemList[1].skillId
 		local fallback
-		for i, g in ipairs(groups) do
-			local set = g.slot and slotWeaponSetNumber(g.slot)
-			if g.enabled ~= false and enabledInSet(g) and (not set or set == weaponSet) then
-				local first = g.gemList and g.gemList[1]
-				if skillId and first and first.skillId == skillId and set == weaponSet then
-					return i
-				end
+		for i, group in ipairs(groups) do
+			local gem = group.gemList[1]
+			if gem and group.enabled and group[flag] ~= false then
+				if gem.skillId == skillId then return i, true end
 				fallback = fallback or i
 			end
 		end
-		return fallback
+		return fallback or false, false
 	end
 
+	-- Name of the measured skill if only the replaced item grants it.
+	function ctx.skillLostWithItem(build, groupIndex, slotName, previous, item)
+		local groups = build.skillsTab.socketGroupList
+		local group = groups[groupIndex]
+		if not (previous and group and group.slot == slotName and group.source == previous.modSource) then return nil end
+		local gem = group.gemList[1]
+		for _, grant in ipairs(item.grantedSkills) do
+			if grant.skillId == gem.skillId then return nil end
+		end
+		for _, other in ipairs(groups) do
+			if not other.source and other.gemList[1] and other.gemList[1].skillId == gem.skillId then return nil end
+		end
+		return ctx.groupSkillName(group)
+	end
+
+	function ctx.groupSkillName(group)
+		local gem = group.gemList[1]
+		return gem.gemData and gem.gemData.name or gem.nameSpec or gem.skillId
+	end
+
+	ctx.jsonObj = jsonObj
+	ctx.getWeaponSetCount = getWeaponSetCount
+	ctx.getActiveWeaponSet = getActiveWeaponSet
 	ctx.setActiveWeaponSet = setActiveWeaponSet
-	ctx.mainGroupForWeaponSet = mainGroupForWeaponSet
 	ctx.slotWeaponSetNumber = slotWeaponSetNumber
 	ctx.isInactiveWeaponSlot = isInactiveWeaponSlot
 	ctx.writeFrame = writeFrame
