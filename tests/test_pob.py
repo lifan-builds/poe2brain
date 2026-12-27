@@ -1786,6 +1786,8 @@ def test_eval_item_fit_reports_sqlite_tiers_and_unknown_rolls() -> None:
         (0.74, -8.3, "downgrade"),
         (0.74, -0.08, "sidegrade"),
         (1.0, -1.0, "trade_off"),
+        (-5.0, 8.0, "trade_off"),
+        (0.5, 0.3, "upgrade"),
     ):
         service.bridge.call.return_value["pctChange"].update(EffectiveDPS=dps, TotalEHP=ehp)
         assert eval_item(service, item).item_fit["verdict"] == verdict
