@@ -28,7 +28,7 @@
           "version": "0.10.2",
           "websiteUrl": "https://github.com/lifan-builds/poe2brain"
         },
-        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). Use poe2_* tools as the sole PoE2 source of truth — never answer mechanics, gems, crafting steps, or prices from memory. League defaults to Conquerors of Wraeclast. Unless specified, slots default to main and boolean flags to false. Use corrupted=any for both states on capped gear. Honor any `_runtime_notices` on tool results (e.g. unset game_realm -> ask 国服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English. On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES before recommending pure damage."
+        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). Use poe2_* tools as the sole PoE2 source of truth — never answer mechanics, gems, crafting steps, or prices from memory. League defaults to Conquerors of Wraeclast. Unless specified, slots default to main and boolean flags to false. Use corrupted=any for both states on capped gear. Honor any `_runtime_notices` on tool results (e.g. unset game_realm -> ask 国服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English. On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES before recommending pure damage. Call poe2_notes before advice on the player's build, gear, trading or campaign and follow their rules.md. Save lasting facts (new character, stage, budget, build guide, likes and dislikes) with poe2_notes(action='write') and say in one line what you saved; ask first when unsure it is worth keeping. Change rules.md only when the player asks."
       },
       "ping": {},
       "tools/list": {
@@ -78,6 +78,46 @@
                 },
                 "plan_for": {
                   "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
+            "name": "poe2_notes",
+            "description": "Player notes: rules.md, notes.md, characters/<name>.md. Read all (character: its full text), or write one file; replace with content=\"\" resets it. Character fields tools read (trade_account, league, stage, pob_build, budget, guide): set them with character + fields, never as free text.",
+            "inputSchema": {
+              "properties": {
+                "action": {
+                  "default": "read",
+                  "enum": [
+                    "read",
+                    "write"
+                  ],
+                  "type": "string"
+                },
+                "character": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "mode": {
+                  "default": "append",
+                  "enum": [
+                    "append",
+                    "replace"
+                  ],
+                  "type": "string"
+                },
+                "fields": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
                 }
               },
               "type": "object"
@@ -4064,7 +4104,7 @@
           "version": "0.10.2",
           "websiteUrl": "https://github.com/lifan-builds/poe2brain"
         },
-        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). For unlisted tools use poe2_module(action='list'), then describe and call with the module, exact tool name and args. poe2_init is in knowledge. Use poe2_* tools as the sole PoE2 source of truth — never answer mechanics, gems, crafting steps, or prices from memory. League defaults to Conquerors of Wraeclast. Unless specified, slots default to main and boolean flags to false. Use corrupted=any for both states on capped gear. Honor any `_runtime_notices` on tool results (e.g. unset game_realm -> ask 国服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English. On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES before recommending pure damage."
+        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). For unlisted tools use poe2_module(action='list'), then describe and call with the module, exact tool name and args. poe2_init and poe2_notes are in knowledge. Use poe2_* tools as the sole PoE2 source of truth — never answer mechanics, gems, crafting steps, or prices from memory. League defaults to Conquerors of Wraeclast. Unless specified, slots default to main and boolean flags to false. Use corrupted=any for both states on capped gear. Honor any `_runtime_notices` on tool results (e.g. unset game_realm -> ask 国服/国际服 and call poe2_init; patch_outdated -> warn before quoting stats). For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English. On Lv60+ build audits/upgrades, verify 75% elemental resists, Spirit, and life/ES before recommending pure damage. Call poe2_notes before advice on the player's build, gear, trading or campaign and follow their rules.md. Save lasting facts (new character, stage, budget, build guide, likes and dislikes) with poe2_notes(action='write') and say in one line what you saved; ask first when unsure it is worth keeping. Change rules.md only when the player asks."
       },
       "ping": {},
       "tools/list": {
