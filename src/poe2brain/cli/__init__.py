@@ -592,7 +592,7 @@ def _build_typer_app() -> Any:
         name="poe2",
         cls=_PoE2CliGroup,
         help=(
-            "poe2brain — Path of Exile 2 intelligence CLI.\n\n"
+            "poe2brain — Path of Exile 2 intelligence CLI. Run 'poe2 mcp' for stdio MCP.\n\n"
             "Universal --json output flags (accepted on any command): "
             "--compact | --fields <dot.paths> | --json-out <file> | --max-bytes <N> | --full "
             "(env: POE2BRAIN_MAX_JSON_BYTES)."
@@ -807,6 +807,12 @@ def _close_loaded_services() -> None:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["mcp"]:
+        from poe2brain.mcp import main as mcp_main
+
+        mcp_main(sys.argv[2:])
+        return
+
     os.environ.setdefault("POE2BRAIN_POB_AUTO_DAEMON", "1")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
