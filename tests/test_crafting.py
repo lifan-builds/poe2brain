@@ -853,7 +853,13 @@ def test_weighted_fractured_liquid_outcomes(engine: ModPoolEngine, base: str, na
         assert [m.mod_id for m in result.matching_tiers] == [mid]
     samples = [engine.sample_transition(state, name, [], ids, random.Random(i)) for i in range(20)]
     assert {s.mods[0].mod_id for s in samples} == ids
-    assert all(s.mods[0].fractured for s in samples)
+    assert all(s.mods[0].fractured and s.crafted_count == 1 for s in samples)
+    full = samples[0]
+    with pytest.raises(ValueError,match="Maximum 1 crafted"):
+        engine.evaluate_action(full,ids,name)
+    second = full.clone()
+    second.crafted_modifier_limit = 2
+    assert engine.evaluate_action(second,ids,name).notes == "No removable mods"
     # Two locked prefixes leave only the suffix grant available after removing a suffix.
     state.mods = [CraftingMod.from_entry(m, fractured=True) for m in normal[:2]]
     suffix = next(m for m in normal if m.affix_side == AffixSide.SUFFIX)
@@ -1020,3 +1026,26 @@ Corrupted"""
     assert (parsed.prefix_count, parsed.suffix_count) == (3, 3)
     assert (parsed.open_prefixes, parsed.open_suffixes) == (0, 0)
     assert [m.domain for m in parsed.mods] == [ModDomain.DESECRATED] * 6
+
+
+def test_imported_fractured_liquid_respects_crafted_capacity(engine, tmp_path, monkeypatch):
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
+
+    from poe2brain.trade.item_parser import parse_clipboard_item
+
+    item=parse_clipboard_item("""Item Class: Jewels
+Rarity: Rare
+Glory Eye
+Ruby
+--------
+Item Level: 82
+--------
++1 Prefix Modifier allowed (fractured)
++10 to Strength""")
+    state=engine.parse_state_from_item(item)
+    assert state.crafted_count==1
+    assert state.mods[0].fractured and state.mods[0].crafted
+    actions=engine.enumerate_legal_actions(state)
+    assert actions
+    assert all(not parse_currency_rule(engine.resolve_lever(a.lever_name)).adds_crafted
+               for a in actions)

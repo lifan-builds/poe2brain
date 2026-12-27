@@ -2,7 +2,9 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import hashlib
 import re
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -15,7 +17,12 @@ from poe2brain.config import (
     get_cache_dir,
     get_game_realm,
 )
-from poe2brain.filters.preview import detect_poe2_filter_dir, resolve_filter_install_dir
+from poe2brain.filters.preview import (
+    detect_poe2_filter_dir,
+    filter_install_path,
+    resolve_filter_install_dir,
+    resolve_preview_path,
+)
 from poe2brain.mcp import common
 from poe2brain.models.filters import (
     BuildFilterContext,
@@ -25,6 +32,7 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
+from poe2brain.pob.slot_state import write_atomic
 from poe2brain.trade.price_snapshot import INTERNATIONAL_PROXY
 
 _NEVERSINK_STRICTNESS_ALIASES: dict[str, StrictnessTier] = {
@@ -197,7 +205,7 @@ def _resolve_build_filter_context(
     pob: str | None,
     slot: str | None,
     slots: Sequence[str] | str | None = None,
-) -> BuildFilterContext | None:
+) -> tuple[BuildFilterContext | None, tuple[Path, str] | None]:
     from poe2brain.filters.coop import (
         extract_build_filter_context,
         extract_build_filter_context_from_xml,
@@ -205,10 +213,11 @@ def _resolve_build_filter_context(
     )
 
     contexts: list[BuildFilterContext] = []
+    new_slot = None
     extra_slots = common._coerce_csv_or_list(slots)
 
     if pob is not None and pob.strip():
-        target_slot = slot.strip() if (slot and slot.strip() and "," not in slot) else "main"
+        target_slot = slot.strip() if slot and "," not in slot else None
         profile = pob.strip().startswith("archetype:")
         fast_xml = None if profile else _try_decode_pob_source_to_xml_fast(pob.strip())
         if profile:
@@ -216,19 +225,16 @@ def _resolve_build_filter_context(
 
             contexts.append(get_archetype_filter_context(pob.strip().removeprefix("archetype:")))
         elif fast_xml is not None and "<PlayerStat" in fast_xml:
-            from poe2brain.pob.slot_state import write_atomic
-
-            snapshot = common.get_pob_slot_snapshot_path(target_slot)
-            write_atomic(snapshot, fast_xml)
-            snapshot.with_suffix(".source.json").unlink(missing_ok=True)
-            for bucket in common._HYDRATED_SLOTS.values():
-                bucket.pop(target_slot, None)
             contexts.append(extract_build_filter_context_from_xml(fast_xml))
         else:
             b_svc = common.get_build_service()
-            b_svc.load_build(pob.strip(), slot=target_slot)
-            common.save_pob_slot_snapshot(b_svc, target_slot, new_build=True)
-            contexts.append(extract_build_filter_context(b_svc, slot=target_slot))
+            with b_svc.ephemeral_slot("filter") as scratch:
+                b_svc.load_build(pob.strip(), slot=scratch)
+                contexts.append(extract_build_filter_context(b_svc, slot=scratch))
+                if target_slot:
+                    fast_xml = b_svc.export_build(slot=scratch, fmt="xml")
+        if target_slot and fast_xml:
+            new_slot = (common.get_pob_slot_snapshot_path(target_slot), fast_xml)
         for s_name in extra_slots:
             if s_name == target_slot:
                 continue
@@ -239,10 +245,9 @@ def _resolve_build_filter_context(
             contexts.append(_extract_slot_filter_context_fast(s_name))
 
     if not contexts:
-        return None
-    if len(contexts) == 1:
-        return contexts[0]
-    return merge_build_filter_contexts(contexts)
+        return None, None
+    context = contexts[0] if len(contexts) == 1 else merge_build_filter_contexts(contexts)
+    return context, new_slot
 
 
 def _maybe_synthesize_sound_pack(
@@ -255,10 +260,8 @@ def _maybe_synthesize_sound_pack(
     custom_callouts: Mapping[str, str] | Sequence[str] | str | None = None,
     voice_language: str = "en",
     sound_dir: str | Path | None = None,
-    out_path: str | Path | None = None,
     preview_html: str | Path | None = None,
     install: bool = False,
-    install_dir: str | Path | None = None,
 ) -> SoundPackManifest | None:
     if sound_style is not None and sound_style.strip().lower() == "none":
         return None
@@ -288,7 +291,11 @@ def _maybe_synthesize_sound_pack(
                 f"Unsupported sound_style {sound_style!r} (expected one of: {valid})."
             ) from exc
 
-    from poe2brain.filters.soundpacks import SCALE_INTERVALS, SoundPackGenerator
+    from poe2brain.filters.soundpacks import (
+        SCALE_INTERVALS,
+        SoundPackGenerator,
+        prepare_filter_audio,
+    )
 
     norm_scale = scale.strip().lower()
     if norm_scale not in SCALE_INTERVALS:
@@ -304,32 +311,23 @@ def _maybe_synthesize_sound_pack(
         custom_callouts=callout_map,
     )
 
-    pack_id: str | None = None
-    if sound_dir is not None:
-        sd = Path(sound_dir).expanduser()
-        if sd.name.startswith("poe2brain_"):
-            output_root = sd.parent
-            pack_id = sd.name
-        else:
-            output_root = sd
-    elif out_path is not None:
-        output_root = Path(out_path).expanduser().parent
-    elif install:
-        output_root = (
-            Path(install_dir).expanduser() if install_dir is not None else detect_poe2_filter_dir()
+    folder = Path(sound_dir).expanduser() if sound_dir is not None else None
+    pack_id = folder.name if folder and folder.name.startswith("poe2brain_") else None
+    # Render previews from the cache. Only publish named packs after preview succeeds.
+    with tempfile.TemporaryDirectory() as staging:
+        pack = SoundPackGenerator().generate_pack(
+            Path(staging), style=style_enum, pack_id=pack_id, params=params
         )
-    else:
-        output_root = get_cache_dir() / "soundpacks"
-
-    return SoundPackGenerator().generate_pack(
-        output_root,
-        style=style_enum,
-        pack_id=pack_id,
-        params=params,
-        custom_callouts=callout_map or None,
-        warm_night_mode=bool(warm_night_mode),
-        lowpass_hz=lowpass_hz,
-    )
+        # Optional encoders and speech engines can change the files for the same request.
+        variant = hashlib.sha256(params.model_dump_json().encode())
+        for clip in sorted(Path(pack.pack_dir).iterdir()):
+            if clip.suffix in {".wav", ".mp3"}:
+                variant.update(clip.name.encode())
+                variant.update(clip.read_bytes())
+        output_root = get_cache_dir() / "soundpacks" / variant.hexdigest()[:16]
+        prepare_filter_audio(output_root, pack)
+        pack.pack_dir = str(output_root / pack.pack_id)
+        return pack
 
 
 def execute_filter_presets() -> dict[str, Any]:
@@ -393,13 +391,14 @@ def execute_filter_presets() -> dict[str, Any]:
     }
 
 
-def _shape_filter_output_payload(
+def _finish_filter_output(
     out: dict[str, Any],
     *,
     text: str,
     text_key: str,
     resolved_out: Path | None,
     include_text: bool,
+    new_slot: tuple[Path, str] | None = None,
 ) -> dict[str, Any]:
     out["filter_bytes"] = len(text.encode("utf-8"))
     out["line_count"] = len(text.splitlines())
@@ -407,6 +406,22 @@ def _shape_filter_output_payload(
         out["out_path"] = str(resolved_out)
         if not include_text:
             out.pop(text_key, None)
+    # Publish only after generation, preview and installation have succeeded.
+    if new_slot and out["validation"]["valid"]:
+        snapshot, xml = new_slot
+        try:
+            if any(
+                snapshot.with_suffix(ext).exists()
+                for ext in (".source.json", ".checkpoints.json")
+            ):
+                raise FileExistsError(snapshot)
+            write_atomic(snapshot, xml, overwrite=False)
+        except FileExistsError:
+            out["pob_slot"] = {"name": snapshot.stem, "status": "kept_existing"}
+        except OSError as exc:
+            out["pob_slot"] = {"name": snapshot.stem, "status": "not_saved", "reason": str(exc)}
+        else:
+            out["pob_slot"] = {"name": snapshot.stem, "status": "saved"}
     return out
 
 
@@ -414,8 +429,8 @@ def execute_filter_generate(
     *,
     strictness: str | None = None,
     preset: str | None = None,
-    min_currency_ex: float = 1.0,
-    min_unique_ex: float = 3.0,
+    min_currency_ex: float | None = None,
+    min_unique_ex: float | None = None,
     sound_mode: str = "native",
     offline_snapshot: str | Path | None = None,
     theme: str | None = None,
@@ -445,8 +460,8 @@ def execute_filter_generate(
     include_text: bool = False,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
-    from poe2brain.filters.cn_very_strict import PRESET
-    from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
+    from poe2brain.filters.cn_very_strict import DEFAULT_NAME, PRESET
+    from poe2brain.filters.preview import render_filter_preview_html, save_filter_files
     from poe2brain.filters.sections import parse_custom_rules
     from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
 
@@ -456,74 +471,44 @@ def execute_filter_generate(
     resolved_out = Path(out_path).expanduser() if out_path is not None else None
     if preset is not None and preset != PRESET:
         raise ValueError(f"Unknown generator preset {preset!r}. Expected {PRESET}.")
-    live_options = (
-        offline_snapshot is not None
-        or min_currency_ex != 1.0
-        or min_unique_ex != 3.0
-        or sound_mode != "native"
+    use_preset = preset == PRESET or strictness == "very-strict"
+    if use_preset and strictness and strict_tier != StrictnessTier.VERY_STRICT:
+        raise ValueError(f"{PRESET} requires very-strict")
+    filter_name = (
+        filter_name
+        or (resolved_out.stem if resolved_out else None)
+        or (DEFAULT_NAME if use_preset else f"poe2brain_{strict_tier.value}")
     )
-    if preset or strictness == "very-strict" or live_options:
-        if strictness and strict_tier != StrictnessTier.VERY_STRICT:
-            raise ValueError(f"{PRESET} requires very-strict")
-        if any(
-            (
-                theme,
-                look,
-                cvd_safe,
-                sound_style,
-                warm_night_mode,
-                lowpass_hz,
-                custom_callouts,
-                pob,
-                slot,
-                slots,
-                highlight_bases,
-                hide_classes,
-                min_gem_level,
-                chancing_bases,
-                sound_dir,
-                preview_html,
-            )
-        ):
-            raise ValueError(f"{PRESET} has fixed visuals and rules. Use sound_mode for audio.")
-        live = common.get_filter_generator().generate_cn_very_strict(
-            league=league,
-            min_currency_ex=min_currency_ex,
-            min_unique_ex=min_unique_ex,
-            sound_mode=sound_mode,
-            use_live_economy=not offline,
-            bypass_cache=bypass_cache,
-            offline_snapshot=Path(offline_snapshot).expanduser() if offline_snapshot else None,
-            output_path=resolved_out,
-            filter_name=filter_name,
-            install_dir=target_dir,
-        )
-        if install:
-            install_filter_bundle(live, target_dir=target_dir)
-        out = live.model_dump(mode="json")
-        if cn:
-            out.update(game_realm="cn", league=None, price_region=INTERNATIONAL_PROXY)
-        return _shape_filter_output_payload(
-            out,
-            text=live.filter_text,
-            text_key="filter_text",
-            resolved_out=resolved_out,
-            include_text=include_text,
-        )
+    installed = filter_install_path(target_dir, filter_name) if target_dir else None
+    preview_path = resolve_preview_path(preview_html, resolved_out, installed)
+    if sound_mode not in {"native", "neversink-custom"}:
+        raise ValueError("sound_mode must be native or neversink-custom")
     look_intent = parse_look_intent(look)
     eff_cvd = _normalize_cvd_flag(cvd_safe if cvd_safe is not None else look_intent["cvd_safe"])
     eff_warm_night = bool(warm_night_mode or look_intent["warm_night_mode"])
     eff_sound_style = sound_style if sound_style is not None else look_intent["sound_style"]
-    resolved_theme = _resolve_visual_theme(theme, look, cvd_safe=eff_cvd) or get_visual_theme(
-        "forbidden_abyss"
-    )
-    build_ctx = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
+    requested_theme = _resolve_visual_theme(theme, look, cvd_safe=eff_cvd, default_preset=None)
+    if use_preset and preview_html is not None and requested_theme is None:
+        raise ValueError("Choose a visual theme for the HTML preview of cn-very-strict.")
+    resolved_theme = requested_theme or get_visual_theme("forbidden_abyss")
+    if sound_mode == "neversink-custom":
+        if eff_sound_style or custom_callouts or eff_warm_night or lowpass_hz or sound_dir:
+            raise ValueError("Choose either neversink-custom clips or a generated sound pack.")
+        if not use_preset or preview_html is not None:
+            from poe2brain.filters.themes import with_neversink_sounds
+
+            resolved_theme = with_neversink_sounds(resolved_theme)
+    build_ctx, new_slot = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
     custom_rules = parse_custom_rules(
         highlight_bases=highlight_bases,
         hide_classes=hide_classes,
         min_gem_level=min_gem_level,
         chancing_bases=chancing_bases,
     )
+    if (use_preset or sound_mode == "neversink-custom") and not (
+        eff_sound_style or custom_callouts or eff_warm_night or lowpass_hz or sound_dir
+    ):
+        eff_sound_style = "none"
     sound_pack = _maybe_synthesize_sound_pack(
         sound_style=eff_sound_style,
         musical_key=musical_key,
@@ -533,73 +518,84 @@ def execute_filter_generate(
         custom_callouts=custom_callouts,
         voice_language=look_intent.get("voice_language", "en"),
         sound_dir=sound_dir,
-        out_path=out_path,
         preview_html=preview_html,
         install=install,
-        install_dir=target_dir,
-    )
-
-    eff_name = (
-        filter_name
-        or (resolved_out.stem if resolved_out is not None else None)
-        or f"poe2brain_{strict_tier.value}"
     )
 
     gen = common.get_filter_generator()
-    result = gen.generate(
-        filter_name=eff_name,
-        strictness=strict_tier,
-        theme=resolved_theme,
-        sound_pack=sound_pack,
-        league=league,
-        use_live_economy=not offline,
-        bypass_cache=bypass_cache,
-        build_context=build_ctx,
-        custom_rules=custom_rules,
-        output_path=resolved_out,
-    )
+    snapshot = Path(offline_snapshot).expanduser() if offline_snapshot else None
+    if use_preset:
+        result = gen.generate_cn_very_strict(
+            league=league,
+            min_currency_ex=1.0 if min_currency_ex is None else min_currency_ex,
+            min_unique_ex=3.0 if min_unique_ex is None else min_unique_ex,
+            sound_mode=sound_mode,
+            use_live_economy=not offline,
+            bypass_cache=bypass_cache,
+            offline_snapshot=snapshot,
+            filter_name=filter_name,
+            install_dir=resolved_out.parent if resolved_out else target_dir,
+            build_context=build_ctx,
+            custom_rules=custom_rules,
+            theme=resolved_theme if requested_theme else None,
+            sound_pack=sound_pack,
+        )
+    else:
+        result = gen.generate(
+            filter_name=filter_name,
+            strictness=strict_tier,
+            theme=resolved_theme,
+            sound_pack=sound_pack,
+            league=league,
+            use_live_economy=not offline,
+            bypass_cache=bypass_cache,
+            offline_snapshot=snapshot,
+            min_currency_ex=min_currency_ex,
+            min_unique_ex=min_unique_ex,
+            build_context=build_ctx,
+            custom_rules=custom_rules,
+        )
 
     if cn:
         result.league = None
-    if sound_pack is not None:
-        result.validation = gen.validator.validate_text(
-            result.filter_text,
-            filter_dir=Path(sound_pack.pack_dir).parent,
-        )
 
-    if install:
-        install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
-
-    if preview_html is not None:
+    if preview_path is not None:
         render_filter_preview_html(
             resolved_theme,
             result=result,
             sound_pack=sound_pack,
-            output_path=Path(preview_html).expanduser(),
+            output_path=preview_path,
         )
+
+    save_filter_files(
+        result, installed=installed, export=resolved_out, sound_pack=sound_pack, sound_dir=sound_dir
+    )
 
     out = result.model_dump(mode="json")
     if cn:
         out.update(game_realm="cn", price_region=INTERNATIONAL_PROXY)
-    out["theme"] = {
-        "id": resolved_theme.id,
-        "name": resolved_theme.name,
-        "style_prompt": resolved_theme.style_prompt,
-        "min_contrast_ratio": resolved_theme.min_contrast_ratio,
-    }
-    if (
-        eff_cvd is not None
-        or resolved_theme.id == "colorblind_safe"
-        or resolved_theme.base_preset == "colorblind_safe"
-    ):
-        out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
-    out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
-    return _shape_filter_output_payload(
+    if result.theme_id != PRESET:
+        out["theme"] = {
+            "id": resolved_theme.id,
+            "name": resolved_theme.name,
+            "style_prompt": resolved_theme.style_prompt,
+            "min_contrast_ratio": resolved_theme.min_contrast_ratio,
+        }
+        if (
+            eff_cvd is not None
+            or resolved_theme.id == "colorblind_safe"
+            or resolved_theme.base_preset == "colorblind_safe"
+        ):
+            out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
+    if result.theme_id != PRESET or sound_pack is not None:
+        out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
+    return _finish_filter_output(
         out,
         text=result.filter_text,
         text_key="filter_text",
         resolved_out=resolved_out,
         include_text=include_text,
+        new_slot=new_slot,
     )
 
 
@@ -634,7 +630,7 @@ def execute_filter_restyle(
     overwrite: bool = False,
     include_text: bool = False,
 ) -> dict[str, Any]:
-    from poe2brain.filters.preview import install_filter_bundle, render_filter_preview_html
+    from poe2brain.filters.preview import render_filter_preview_html, save_filter_files
     from poe2brain.filters.sections import parse_custom_rules
     from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
 
@@ -683,6 +679,8 @@ def execute_filter_restyle(
         or (resolved_out.stem if resolved_out is not None else None)
         or f"poe2brain_neversink_{inferred_strictness.value}"
     )
+    installed = filter_install_path(target_dir, eff_name) if target_dir else None
+    preview_path = resolve_preview_path(preview_html, resolved_out, installed, source_path)
     if source_path is not None and not overwrite:
         src_resolved = source_path.expanduser().resolve()
         if resolved_out is not None and src_resolved == resolved_out.expanduser().resolve():
@@ -690,13 +688,11 @@ def execute_filter_restyle(
                 f"Refusing to overwrite source filter in place ({resolved_out}). "
                 "Choose a separate output path or pass overwrite=True."
             )
-        if install and target_dir is not None:
-            inst_name = eff_name if eff_name.endswith(".filter") else f"{eff_name}.filter"
-            if src_resolved == (target_dir / inst_name).resolve():
-                raise ValueError(
-                    f"Refusing to overwrite source filter in place ({target_dir / inst_name}). "
-                    "Choose a separate --name / --install-dir or pass overwrite=True."
-                )
+        if installed is not None and src_resolved == installed.resolve():
+            raise ValueError(
+                f"Refusing to overwrite source filter in place ({installed}). "
+                "Choose a separate --name / --install-dir or pass overwrite=True."
+            )
 
     look_intent = parse_look_intent(look)
     eff_cvd = _normalize_cvd_flag(cvd_safe if cvd_safe is not None else look_intent["cvd_safe"])
@@ -705,7 +701,7 @@ def execute_filter_restyle(
     resolved_theme = _resolve_visual_theme(theme, look, cvd_safe=eff_cvd, default_preset=None)
     if not (eff_sound_style or custom_callouts or eff_warm_night or lowpass_hz is not None):
         eff_sound_style = "none"
-    build_ctx = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
+    build_ctx, new_slot = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
     custom_rules = parse_custom_rules(
         highlight_bases=highlight_bases,
         hide_classes=hide_classes,
@@ -721,10 +717,8 @@ def execute_filter_restyle(
         custom_callouts=custom_callouts,
         voice_language=look_intent.get("voice_language", "en"),
         sound_dir=sound_dir,
-        out_path=out_path,
         preview_html=preview_html,
         install=install,
-        install_dir=target_dir,
     )
 
     adapter = common.get_neversink_adapter()
@@ -740,7 +734,6 @@ def execute_filter_restyle(
         build_context=build_ctx,
         custom_rules=custom_rules,
         filter_name=eff_name,
-        output_path=resolved_out,
         overwrite=overwrite,
     )
 
@@ -752,17 +745,18 @@ def execute_filter_restyle(
             filter_dir=Path(sound_pack.pack_dir).parent,
         )
 
-    if install:
-        install_filter_bundle(result, target_dir=target_dir, sound_pack=sound_pack)
-
-    if preview_html is not None:
+    if preview_path is not None:
         preview_theme = resolved_theme or get_visual_theme("forbidden_abyss")
         render_filter_preview_html(
             preview_theme,
             result=result,
             sound_pack=sound_pack,
-            output_path=Path(preview_html).expanduser(),
+            output_path=preview_path,
         )
+
+    save_filter_files(
+        result, installed=installed, export=resolved_out, sound_pack=sound_pack, sound_dir=sound_dir
+    )
 
     out = result.model_dump(mode="json")
     if cn:
@@ -774,12 +768,13 @@ def execute_filter_restyle(
     ):
         out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
     out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
-    return _shape_filter_output_payload(
+    return _finish_filter_output(
         out,
         text=result.filter_text,
         text_key="filter_text",
         resolved_out=resolved_out,
         include_text=include_text,
+        new_slot=new_slot,
     )
 
 
@@ -830,7 +825,7 @@ def execute_filter_heal(
     out["source_path"] = str(source_path) if source_path is not None else None
     out["out_path"] = str(resolved_out) if resolved_out is not None else None
     out["filter_dir"] = str(resolved_dir) if resolved_dir is not None else None
-    return _shape_filter_output_payload(
+    return _finish_filter_output(
         out,
         text=report.healed_text,
         text_key="healed_text",
@@ -1032,13 +1027,13 @@ def poe2_filter_generate(
     offline: bool = False,
     include_text: bool = False,
     preset: str | None = None,
-    min_currency_ex: float = 1.0,
-    min_unique_ex: float = 3.0,
+    min_currency_ex: float | None = None,
+    min_unique_ex: float | None = None,
     sound_mode: str = "native",
     offline_snapshot: str | None = None,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
-    """Generate a filter. Use preset cn-very-strict for Chinese live tiers or offline_snapshot."""
+    """Generate from live prices or offline_snapshot. Choose cn-very-strict for Chinese rules."""
     return common._safe_tool_call(
         lambda: execute_filter_generate(
             strictness=strictness,

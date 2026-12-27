@@ -173,6 +173,8 @@ class CraftingPlanner:
     ) -> MdpSolution:
         """Solve the exact Bellman MDP over `(base, ilvl, specs)` for `plan_craft` & `next_step`."""
         init_state = self._coerce_state(base, ilvl, starting_state)
+        if init_state.unresolved_sides:
+            raise ValueError("Cannot plan with unknown affix sides. Paste advanced item text.")
         eff_can_restart = (
             (starting_state is None or init_state.rarity == ItemRarity.NORMAL)
             if can_restart is None
@@ -680,6 +682,8 @@ class CraftingPlanner:
             raise ValueError("plan_craft requires at least 1 target modifier.")
 
         init_state = self._coerce_state(base, ilvl, starting_state)
+        if init_state.unresolved_sides:
+            raise ValueError("Cannot plan with unknown affix sides. Paste advanced item text.")
         specs = [self.engine.resolve_item_target(init_state, t) for t in target_mods]
 
         blocked_groups: list[str] = []
@@ -732,6 +736,10 @@ class CraftingPlanner:
         if note := price_book.fallback_note():
             warnings.append(note)
 
+        if any(
+            e.weight_confidence == "patch_estimate" for sp in specs for e in sp.matching_entries
+        ):
+            warnings.append("Modifier frequencies are estimates based on the 1.0.1 patch notes.")
         unmeasured_specs = [
             sp.label
             for sp in specs

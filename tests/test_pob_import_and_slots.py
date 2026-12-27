@@ -375,7 +375,26 @@ def test_bind_imported_supports_to_actual_item_and_passive_grants(
         assert [gem.get("nameSpec") for gem in matches[0]] == [skill, "Magnified Area II"]
         assert matches[0].find("Gem").get("level") != "21"
         assert imported.main_skill == skill and imported.calculated_skill_group == 1
-        assert shared_pob_service.load_build(saved, slot=slot) == imported
+        # The native 1.0 tree claims missing campaign nodes once on import.
+        if skill == "Lightning Bolt":
+            assert len(imported.import_warnings) == 1
+            assert "fixed campaign" in imported.import_warnings[0]
+        reloaded = shared_pob_service.load_build(saved, slot=slot)
+        assert reloaded == imported.model_copy(update={"import_warnings": []})
+
+    # Replacing the wand with another grant must keep the original support
+    # group, without leaving a second, detached group behind.
+    replacement = (
+        "Rarity: RARE\nStorm Wand\nAttuned Wand\nImplicits: 0\n"
+        "Grants Skill: Level 19 Lightning Bolt"
+    )
+    swapped = shared_pob_service.equip_item(replacement, target_slot="Weapon 1", slot=slot)
+    assert swapped.main_skill == "Lightning Bolt" and swapped.calculated_skill_group == 1
+    after = ET.fromstring(shared_pob_service.export_build(slot=slot, fmt="xml"))
+    (linked,) = after.findall("Skills/SkillSet/Skill")
+    assert "Storm Wand" in linked.get("source") and linked.get("label") == "Linked group"
+    assert [g.get("nameSpec") for g in linked] == ["Lightning Bolt", "Magnified Area II"]
+    assert shared_pob_service.undo(slot).main_skill == "Lightning Bolt"
 
     two_wands = equipment(["Weapon 1", "Weapon 1 Swap"])
     ambiguous = shared_pob_service.load_build(

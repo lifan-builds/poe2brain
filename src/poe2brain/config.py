@@ -55,6 +55,20 @@ def get_gamedata_db_path() -> Path:
     return candidates[0] if candidates else unversioned
 
 
+def get_target_gamedata_tree_archive(db_path: Path) -> Path:
+    """Publish alongside this catalog, never to a legacy fallback."""
+    db = db_path.resolve()
+    prefix = "" if db.name == "poe2.sqlite" else f"{db.name}."
+    return db.with_name(f"{prefix}tree_1_0.lua.gz")
+
+
+def get_gamedata_tree_archive(db_path: Path | None = None) -> Path:
+    """Prefer a paired tree. Older installations shipped only one bundled tree."""
+    db = db_path if db_path is not None else get_gamedata_db_path()
+    archive = get_target_gamedata_tree_archive(db)
+    return archive if archive.is_file() else BUNDLED_DATA_DIR / "tree_1_0.lua.gz"
+
+
 def get_gamedata_patch(db_path: Path | None = None) -> str:
     """Read the active PoE2 gamedata patch from POE2BRAIN_PATCH or SQLite `meta`."""
     override = os.environ.get("POE2BRAIN_PATCH", "").strip()
@@ -156,7 +170,7 @@ DEFAULT_MARKET_SNAPSHOT_MANIFEST_URL: str = (
 
 LUAJIT_COMMIT: str = "2460b3ff93a1c955de3d62cfc825de7d68dc272e"
 LUAUTF8_VERSION: str = "0.1.6"
-POB2_PINNED_COMMIT: str = "01b8050f86f9bb5ec4680b0e27106b343ed95b48"
+POB2_PINNED_COMMIT: str = "cce19dded62c037ef570ebbcb7080dc18adb83cb"
 
 
 @dataclass(frozen=True, slots=True)
