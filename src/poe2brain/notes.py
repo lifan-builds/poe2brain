@@ -119,13 +119,14 @@ def _check_inside(root: Path, path: Path) -> None:
 def ensure_notes(folder: Path | None = None) -> Path:
     """Create the folder and any missing template file. Existing files are never touched."""
     root = folder or notes_dir()
-    for name in (*_TEMPLATES, CHARACTERS_DIR, BACKUP_DIR):
+    for name in (*_TEMPLATES, CHARACTERS_DIR, BACKUP_DIR, f"{BACKUP_DIR}/.lock"):
         _check_inside(root, root / name)
     (root / CHARACTERS_DIR).mkdir(parents=True, exist_ok=True)
-    for name, template in _TEMPLATES.items():
-        path = root / name
-        with suppress(FileExistsError), path.open("x", encoding="utf-8", newline="\n") as file:
-            file.write(template)
+    if not all((root / name).exists() for name in _TEMPLATES):
+        with _write_lock(root):
+            for name, template in _TEMPLATES.items():
+                if not (root / name).exists():
+                    _replace_file(root / name, template.encode("utf-8"), b"")
     return root
 
 
@@ -169,7 +170,7 @@ def _replace_file(path: Path, data: bytes, read_before: bytes) -> None:
 
     def swap() -> None:
         # An editor does not take our lock. Text saved there since we read the file must survive.
-        if (path.read_bytes() if path.exists() else b"") != read_before:
+        if (_read_bytes(path) if path.exists() else b"") != read_before:
             raise ValueError(
                 f"{path.name} was changed in another program at the same moment; nothing was "
                 "saved. Read it again and repeat the change."
@@ -307,6 +308,7 @@ def read_notes(character: str | None = None, *, folder: Path | None = None) -> d
     missing = None
     if character:
         wanted = _character_path(root, character)
+        _check_inside(root, wanted)
         paths = [wanted] if wanted.is_file() else []
         missing = None if paths else wanted.stem
     characters = []
@@ -341,7 +343,12 @@ def _back_up(root: Path, target: Path, data: bytes) -> Path:
     stem = target.stem if in_root else f"{target.parent.name}-{target.stem}"
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup = root / BACKUP_DIR / f"{stem}-{stamp}.md"
-    backup.write_bytes(data)
+    try:
+        backup.write_bytes(data)
+    except BaseException:
+        with suppress(OSError):
+            backup.unlink(missing_ok=True)
+        raise
     return backup
 
 
@@ -438,7 +445,8 @@ def write_notes(
                     backup.unlink()
             raise
         if backup:
-            _prune_backups(backup)
+            with suppress(OSError):  # the text is saved; old backups can wait
+                _prune_backups(backup)
             result["backup"] = f"{BACKUP_DIR}/{backup.name}"
     if is_character:
         result["fields"] = character_fields(new)

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -163,7 +164,8 @@ def test_a_file_held_by_another_program(
     """Windows refuses both while an editor or a scanner holds the file."""
     poe2_notes(action="write", file="notes.md", content="Important.")
     real = notes._read_bytes if step == "read" else notes.os.replace
-    refusals = iter([True, True, False])
+    # A save reads twice: once to edit, once to compare right before the swap.
+    refusals = iter([True, True, False] + [False] * (step == "read"))
 
     def held(*args: object) -> object:
         if next(refusals, True):
@@ -378,6 +380,7 @@ def test_a_linked_character_is_neither_read_nor_written(folder: Path) -> None:
     _link(folder / "characters" / "Linked.md", private)
     assert poe2_notes()["characters"] == [] and notes.trade_accounts() == []
     assert "error" in poe2_notes(action="write", character="Linked", content="x", mode="replace")
+    assert "Private" not in str(poe2_notes(character="Linked"))
     assert private.read_text(encoding="utf-8") == "- Trade account: Private#1"
 
 
@@ -442,6 +445,8 @@ def test_a_save_does_not_need_the_game_database(
     monkeypatch.setenv("POE2BRAIN_LANG", "ko")
     monkeypatch.setattr(resolver, "localize_report", broken)
     assert poe2_notes(action="write", file="notes.md", content="hello")["ok"]
+    for args in (["notes", "show"], ["notes", "path", "--json"]):
+        assert CliRunner().invoke(app, args).exit_code == 0
 
 
 def test_the_command_line_says_when_a_file_is_cut(folder: Path) -> None:
@@ -456,3 +461,64 @@ def test_the_web_page_assistant_cannot_reach_the_notes(
 ) -> None:
     monkeypatch.setenv("POE2BRAIN_MCP_PROFILE", "full")
     assert "poe2_notes" not in str(assistant_catalog())
+
+
+def test_a_linked_lock_file_is_refused(folder: Path) -> None:
+    (folder / ".backups").mkdir(parents=True)
+    _link(folder / ".backups" / ".lock", folder.parent / "elsewhere")
+    assert "error" in poe2_notes(action="write", file="notes.md", content="x")
+    assert not (folder.parent / "elsewhere").exists()
+
+
+def test_clients_starting_together_the_first_time_all_save(folder: Path) -> None:
+    code = (
+        "import sys; from poe2brain.notes import write_notes; write_notes('notes.md', sys.argv[1])"
+    )
+    for attempt in range(5):
+        env = {**os.environ, notes.NOTES_DIR_ENV: str(folder / str(attempt))}
+        clients = [
+            subprocess.Popen([sys.executable, "-c", code, f"from-{i}."], env=env) for i in range(6)
+        ]
+        assert [c.wait(timeout=60) for c in clients] == [0] * 6
+        text = (folder / str(attempt) / "notes.md").read_text(encoding="utf-8")
+        assert text.startswith("# Notes") and all(f"from-{i}." in text for i in range(6))
+
+
+def test_a_template_is_never_seen_half_written(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[bytes] = []
+    swap = notes.os.replace
+
+    def look_first(source: str, target: Path) -> None:
+        seen.append(target.read_bytes() if target.exists() else b"missing")
+        swap(source, target)
+
+    monkeypatch.setattr(notes.os, "replace", look_first)
+    poe2_notes()
+    assert seen == [b"missing", b"missing"]
+
+
+def test_trouble_with_backups_keeps_saves_and_reports_right(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    poe2_notes()
+
+    def no_listing(_newest: Path) -> None:
+        raise PermissionError("no listing")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(notes, "_prune_backups", no_listing)
+        saved = poe2_notes(action="write", file="notes.md", content="new", mode="replace")
+    assert saved["ok"] and (folder / saved["backup"]).is_file()
+    before = _backups(folder, "notes")
+    write = Path.write_bytes
+
+    def disk_full(self: Path, data: bytes) -> int:
+        write(self, data[:3])
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", disk_full)
+    assert "error" in poe2_notes(action="write", file="notes.md", content="x", mode="replace")
+    assert _backups(folder, "notes") == before
+    assert (folder / "notes.md").read_text(encoding="utf-8") == "new\n"

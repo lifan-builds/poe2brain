@@ -231,6 +231,7 @@ def _run_cli(
     include_runtime_notices: bool = True,
     full_output: bool = False,
     prompt_realm: bool = True,
+    localize: bool = True,
 ) -> None:
     from poe2brain.i18n.resolver import localize_report
     from poe2brain.models.common import Poe2Model
@@ -273,7 +274,7 @@ def _run_cli(
                         typer.echo(
                             f"Reloaded {event['slot']} from {event['source_path']}", err=True
                         )
-            if isinstance(result, dict):
+            if localize and isinstance(result, dict):
                 result = localize_report(result, eff_lang, display=not json_output)
         except typer.Exit:
             raise

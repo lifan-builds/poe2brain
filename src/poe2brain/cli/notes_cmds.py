@@ -35,7 +35,7 @@ def show(
         if "missing_character" in data:
             typer.echo(f"No notes for {data['missing_character']} yet.")
 
-    _run_cli(json_output, lambda: read_notes(character), _render)
+    _run_cli(json_output, lambda: read_notes(character), _render, localize=False)
 
 
 @notes_app.command("path")
@@ -47,4 +47,5 @@ def path(json_output: JsonOpt = False) -> None:
         json_output,
         lambda: {"folder": str(ensure_notes())},
         lambda data: typer.echo(data["folder"]),
+        localize=False,
     )
