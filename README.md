@@ -39,13 +39,6 @@ We are reducing duplicate maintenance by reusing `Path-of-Agents/pob4agents` for
 
 ---
 
-
-## How We Got Here
-
-We started `poe2brain` as an agent-native Path of Exile 2 workbench: a place to ground builds, market decisions, and crafting math in local PoB2 and game data instead of asking a general model to guess. As the project grew, we connected with Moulei, the builder behind `pob4agents`, and found the same problem from two angles. Agents need a reliable PoB2 and game-data foundation that can be shared and improved together.
-
-That led us to reuse and contribute the common PoB2 and game-data layer in `pob4agents` instead of maintaining two overlapping cores. `poe2brain` remains the product layer we keep shaping around Trade2 pricing, crafting EV/P90, Chinese CLI/workbench workflows, PoE.ninja discovery, filters, and its CLI/MCP/web entry points. The goal is simple: less duplicated maintenance, a stronger shared foundation, and more useful tools for players and agents.
-
 ## Why `poe2brain`?
 
 General-purpose LLMs constantly hallucinate **Path of Exile 1** mechanics onto **Path of Exile 2** — quoting `75%` Block caps, Scouring Orbs, Crafting Bench mods, removed Homogenising Omens, or fake PoB-warrior DPS inflated by unsustainable flasks and 100% Shock.
