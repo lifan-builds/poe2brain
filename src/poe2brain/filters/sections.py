@@ -742,6 +742,118 @@ def emit_override_blocks(
                     )
                 )
 
+        if (
+            build_context.target_bases
+            or build_context.target_uniques
+            or build_context.target_crafting_items
+            or build_context.stat_gaps
+        ):
+            from poe2brain.filters.build_profile import STAT_GAP_BASES, resolve_unique_bases
+
+            eff_ilvl = build_context.min_ilvl if build_context.min_ilvl is not None else 81
+            target_bases = gear_overrides.crafting_candidates(
+                index, build_context.target_bases, min_level=eff_ilvl
+            )
+            profile_label = (
+                build_context.ascendancy_name or build_context.class_name or "Build"
+            )
+            if target_bases:
+                blocks.append(
+                    _render_show_block(
+                        "build_upgrade",
+                        "build_profile_target_bases",
+                        [
+                            "Rarity <= Rare",
+                            f"BaseType == {_quote_list(target_bases)}",
+                            f"ItemLevel >= {eff_ilvl}",
+                        ],
+                        b_style,
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                        section_comment=f"Build Profile Target Upgrade Bases ({profile_label})",
+                    )
+                )
+
+            unique_bases, _ = resolve_unique_bases(build_context.target_uniques, index)
+            if unique_bases:
+                blocks.append(
+                    _render_show_block(
+                        "build_upgrade",
+                        "build_profile_target_uniques",
+                        [
+                            "Rarity Unique",
+                            f"BaseType == {_quote_list(unique_bases)}",
+                        ],
+                        theme.tiers["s"],
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                        section_comment="Build Profile Target Chase Uniques",
+                    )
+                )
+                chance_bases = [
+                    b for b in unique_bases if b not in gear_overrides.chancing
+                ]
+                if chance_bases:
+                    blocks.append(
+                        _render_show_block(
+                            "build_upgrade",
+                            "build_profile_target_chancing",
+                            [
+                                "Rarity Normal",
+                                f"BaseType == {_quote_list(chance_bases)}",
+                            ],
+                            theme.tiers["chancing"],
+                            sound_pack=sound_pack,
+                            require_custom_sounds=require_custom_sounds,
+                        )
+                    )
+
+            crafting_bases = [
+                b
+                for b in build_context.target_crafting_items
+                if b in index.live_poe2_basetypes
+                and b not in index.dormant_or_removed_basetypes
+            ]
+            if crafting_bases:
+                blocks.append(
+                    _render_show_block(
+                        "build_upgrade",
+                        "build_profile_crafting_materials",
+                        [f"BaseType == {_quote_list(crafting_bases)}"],
+                        theme.tiers["a"],
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                        section_comment="Build Profile Priority Omens & Crafting Currency",
+                    )
+                )
+
+            stat_bases: list[str] = []
+            for gap in build_context.stat_gaps:
+                for base in STAT_GAP_BASES.get(gap, ()):
+                    if (
+                        base in index.live_poe2_basetypes
+                        and base not in index.dormant_or_removed_basetypes
+                        and base not in stat_bases
+                    ):
+                        stat_bases.append(base)
+            stat_bases = gear_overrides.crafting_candidates(index, stat_bases, min_level=75)
+            if stat_bases:
+                blocks.append(
+                    _render_show_block(
+                        "build_upgrade",
+                        "build_profile_stat_gaps",
+                        [
+                            "Rarity <= Rare",
+                            f"BaseType == {_quote_list(stat_bases)}",
+                            "ItemLevel >= 75",
+                        ],
+                        theme.tiers["b"],
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                        section_comment="Build Profile Attribute & Spirit Gap Jewellery",
+                    )
+                )
+
         asc_hay = (
             f"{build_context.ascendancy_name or ''} {' '.join(build_context.party_members)}"
         ).lower()

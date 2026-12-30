@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Ordered flat catalog of the 14 companion MCP tools."""
+"""Ordered flat catalog of the 15 companion MCP tools."""
 
 from __future__ import annotations
 
@@ -9,14 +9,17 @@ from importlib import import_module
 from typing import Any
 
 SUMMARIES = {
-    "filter": "Loot filter presets, generation, restyling and validation.",
+    "filter": "Loot filter presets, build-aware generation, restyling and validation.",
     "ninja": "League snapshots, ladder search and individual poe.ninja characters.",
-    "trade": "Market economy rates/scans/boss EV, currency arbitrage and farming strategies.",
+    "trade": (
+        "Market economy rates/scans/boss EV, upgrade & craft EV pricing, "
+        "currency arbitrage and farming strategies."
+    ),
     "knowledge": "Synced PoE2 gamedata search, meta ladder shares and mechanic combo discovery.",
-    "core": "Companion server readiness, gamedata status and GGG rate limits.",
+    "core": "Dual-stack companion readiness (poe2brain + pob4agents), DB status and rate limits.",
 }
 
-# Exact 14-tool companion MCP pack paired with Path-of-Agents/pob4agents.
+# Exact 15-tool companion MCP pack paired with Path-of-Agents/pob4agents.
 TOOL_MODULES: dict[str, str] = {
     "poe2_filter_presets": "filter",
     "poe2_filter_generate": "filter",
@@ -26,6 +29,7 @@ TOOL_MODULES: dict[str, str] = {
     "poe2_ninja_search": "ninja",
     "poe2_ninja_character": "ninja",
     "poe2_market_economy": "trade",
+    "poe2_evaluate_upgrades": "trade",
     "poe2_scan_arbitrage": "trade",
     "poe2_farming_strategy": "trade",
     "poe2_search_knowledge": "knowledge",

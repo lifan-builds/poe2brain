@@ -17,7 +17,7 @@ Pull requests back to this repository are welcome.
 
 # poe2brain — Agent Guide
 
-- **Role:** Lean **14-tool companion Tool & MCP pack** paired with [`Path-of-Agents/pob4agents`](https://github.com/Path-of-Agents/pob4agents) — zero bundled PoB2 Lua engine. Use `pob4agents` for headless PoB2 simulation/calculations and `poe2brain` for loot filters, poe.ninja meta & builds, live market economy/arbitrage/farming, synced PoE2 gamedata/knowledge, and mechanic combo discovery.
+- **Role:** Lean **15-tool companion Tool & MCP pack** paired with [`Path-of-Agents/pob4agents`](https://github.com/Path-of-Agents/pob4agents) — zero bundled PoB2 Lua engine. Use `pob4agents` (`pob2`) for headless PoB2 simulation/calculations and `poe2brain` for build-aware loot filters (`build_profile`), poe.ninja meta & builds, live economy/arbitrage/farming, live-priced upgrade & craft EV ranking (`poe2_evaluate_upgrades`), synced PoE2 gamedata/knowledge, mechanic combo discovery, and live dual-stack detection (`poe2_status`).
 - **Data:** Return SQLite/tool outputs with explicit gaps (`None`, never `0.0`). Rebuild gamedata via `uv run python scripts/sync_gamedata.py` (`--refresh-poe2db-overlays` re-fetches `data/overlays/*.json`); never hand-edit prose or commit live snapshots.
 - **Isolation & ToS:** Mutable caches go in `POE2BRAIN_CACHE_DIR`; tests never touch user filters. Vendor only permissive MIT/BSD/Apache upstream code. Strictly out-of-game (no `POESESSID`, memory inspection, OCR, or input automation).
 - **Headers:** Every tracked `src/poe2brain/**/*.py` file must begin with the canonical 2-line `SPDX-License-Identifier: GPL-3.0-only` + `Section 7 attribution terms in ATTRIBUTION.md.` header (`scripts/check_legal.py --strict`).
@@ -31,5 +31,5 @@ uv run ruff check . && uv run python scripts/check_legal.py --strict && uv run p
 ## Release verification
 
 - Install the built wheel in a clean environment (`uv build && uv run python scripts/check_distribution.py`).
-- Confirm `poe2 version --json` and `poe2 doctor --json` report the bundled SQLite patch cleanly outside the checkout.
-- Verify the MCP server exposes the exact 14 companion tools (`poe2brain-mcp`).
+- Confirm `poe2 version --json` and `poe2 doctor --json` report the bundled SQLite patch and local `pob4agents` dual-stack readiness cleanly outside the checkout.
+- Verify the MCP server exposes the exact 15 companion tools (`poe2brain-mcp`).

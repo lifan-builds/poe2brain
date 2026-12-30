@@ -64,11 +64,17 @@ def _dir_size_bytes(path: Path) -> int:
 
 def local_engine_status() -> dict[str, Any]:
     """Share only local runtime metadata, without probing clients, network or cache size."""
+    from poe2brain.setup.pob4agents import detect_pob4agents
+
+    db_ready = get_gamedata_db_path().is_file() and POE2_PATCH != "unknown"
+    pob4agents = detect_pob4agents()
     return {
         "game_realm": get_game_realm(),
-        "gamedata_db_ready": get_gamedata_db_path().is_file() and POE2_PATCH != "unknown",
+        "gamedata_db_ready": db_ready,
         "companion_of": "Path-of-Agents/pob4agents",
-        "tool_count": 14,
+        "tool_count": 15,
+        "pob4agents": pob4agents,
+        "dual_stack_ready": bool(db_ready and pob4agents["detected"]),
     }
 
 

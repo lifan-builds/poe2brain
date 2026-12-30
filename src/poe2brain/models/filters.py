@@ -253,6 +253,12 @@ class BuildFilterContext(Poe2Model):
     uncapped_resists: list[str] = Field(default_factory=list)
     equipped_bases: list[str] = Field(default_factory=list)
     party_members: list[str] = Field(default_factory=list)
+    target_bases: list[str] = Field(default_factory=list)
+    target_uniques: list[str] = Field(default_factory=list)
+    target_crafting_items: list[str] = Field(default_factory=list)
+    stat_gaps: list[str] = Field(default_factory=list)
+    budget_tier: Literal["starter", "mid", "endgame", "high_investment"] | None = None
+    min_ilvl: int | None = None
 
 
 class FilterHealReport(Poe2Model):

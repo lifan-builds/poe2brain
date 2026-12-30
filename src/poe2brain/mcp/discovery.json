@@ -28,7 +28,7 @@
           "version": "0.10.2",
           "websiteUrl": "https://github.com/lifan-builds/poe2brain"
         },
-        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). poe2brain is the 14-tool companion MCP pack paired with Path-of-Agents/pob4agents for PoE2 loot filters, poe.ninja meta and builds, live market economy, arbitrage, farming strategies, synced PoE2 gamedata/knowledge, and mechanic combo discovery. For headless PoB2 Lua simulation and DPS/EHP calculation, use Path-of-Agents/pob4agents. Use poe2_* tools as the ground-truth PoE2 data source — never answer mechanics, gems, or prices from memory. League defaults to Conquerors of Wraeclast and boolean flags default to false. For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English."
+        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). poe2brain is the 15-tool companion MCP pack paired with Path-of-Agents/pob4agents for build-aware PoE2 loot filters, poe.ninja meta and builds, live market economy, live-priced upgrade DPS/EHP-per-Divine & craft EV rankings, arbitrage, farming strategies, synced PoE2 gamedata/knowledge, and mechanic combo discovery. For headless PoB2 Lua simulation and DPS/EHP calculation, use Path-of-Agents/pob4agents (`pob2`). Use poe2_* tools as the ground-truth PoE2 data source — never answer mechanics, gems, or prices from memory. League defaults to Conquerors of Wraeclast and boolean flags default to false. For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English."
       },
       "ping": {},
       "tools/list": {
@@ -43,7 +43,7 @@
           },
           {
             "name": "poe2_filter_generate",
-            "description": "Generate from live prices or offline_snapshot. Choose cn-very-strict for Chinese rules.",
+            "description": "Generate a build-aware PoE2 filter from prices, PoB XML, or `pob4agents` JSON.",
             "inputSchema": {
               "properties": {
                 "strictness": {
@@ -108,6 +108,12 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "build_profile": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
                 },
                 "highlight_bases": {
                   "type": [
@@ -191,7 +197,7 @@
           },
           {
             "name": "poe2_filter_restyle",
-            "description": "NeverSink tier/file. base_only=false adds prices.",
+            "description": "NeverSink tier/file. base_only=false injects live prices and build_profile highlights.",
             "inputSchema": {
               "properties": {
                 "source": {
@@ -256,6 +262,12 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "build_profile": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
                 },
                 "highlight_bases": {
                   "type": [
@@ -561,6 +573,55 @@
             }
           },
           {
+            "name": "poe2_evaluate_upgrades",
+            "description": "Rank `pob4agents` DPS/EHP upgrades per Divine and price multi-step craft/omen EV live.",
+            "inputSchema": {
+              "properties": {
+                "candidates": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "craft_plan": {
+                  "type": "object"
+                },
+                "budget": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer"
+                  ]
+                },
+                "dps_weight": {
+                  "default": 1.0,
+                  "type": "number"
+                },
+                "ehp_weight": {
+                  "default": 0.5,
+                  "type": "number"
+                },
+                "sort_by": {
+                  "default": "composite",
+                  "enum": [
+                    "composite",
+                    "dps_per_divine",
+                    "ehp_per_divine",
+                    "cost"
+                  ],
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "force_refresh": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
             "name": "poe2_scan_arbitrage",
             "description": "Scan currency exchange arbitrage, conversion spreads, currency chains or Gold ladders.",
             "inputSchema": {
@@ -781,7 +842,7 @@
           },
           {
             "name": "poe2_status",
-            "description": "Readiness, gamedata status and observed GGG rate limits.",
+            "description": "Combined stack readiness (`poe2brain` + local `pob4agents`), gamedata DB, and GGG limits.",
             "inputSchema": {
               "properties": {
                 "rate_limits": {
@@ -815,7 +876,7 @@
           },
           {
             "name": "loot_filter",
-            "description": "Generate or restyle a validated PoE2 loot filter.",
+            "description": "Generate or restyle a validated build-aware PoE2 loot filter.",
             "arguments": [
               {
                 "name": "strictness",
@@ -824,6 +885,20 @@
               {
                 "name": "theme",
                 "required": false
+              }
+            ]
+          },
+          {
+            "name": "dual_stack_upgrade",
+            "description": "End-to-end pob4agents + poe2brain build upgrade, craft EV, and loot filter workflow.",
+            "arguments": [
+              {
+                "name": "goal",
+                "required": true
+              },
+              {
+                "name": "budget",
+                "required": true
               }
             ]
           },
@@ -881,7 +956,7 @@
           "version": "0.10.2",
           "websiteUrl": "https://github.com/lifan-builds/poe2brain"
         },
-        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). poe2brain is the 14-tool companion MCP pack paired with Path-of-Agents/pob4agents for PoE2 loot filters, poe.ninja meta and builds, live market economy, arbitrage, farming strategies, synced PoE2 gamedata/knowledge, and mechanic combo discovery. For headless PoB2 Lua simulation and DPS/EHP calculation, use Path-of-Agents/pob4agents. Use poe2_* tools as the ground-truth PoE2 data source — never answer mechanics, gems, or prices from memory. League defaults to Conquerors of Wraeclast and boolean flags default to false. For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English."
+        "instructions": "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain). License: GPL-3.0-only with Section 7 attribution terms (ATTRIBUTION.md). poe2brain is the 15-tool companion MCP pack paired with Path-of-Agents/pob4agents for build-aware PoE2 loot filters, poe.ninja meta and builds, live market economy, live-priced upgrade DPS/EHP-per-Divine & craft EV rankings, arbitrage, farming strategies, synced PoE2 gamedata/knowledge, and mechanic combo discovery. For headless PoB2 Lua simulation and DPS/EHP calculation, use Path-of-Agents/pob4agents (`pob2`). Use poe2_* tools as the ground-truth PoE2 data source — never answer mechanics, gems, or prices from memory. League defaults to Conquerors of Wraeclast and boolean flags default to false. For Chinese replies use `names_zh` and verify game terms via poe2_search_knowledge (`metadata.locales`). For ru, ko and ja use `names_i18n` for entity names. Prose stays English."
       },
       "ping": {},
       "tools/list": {
@@ -896,7 +971,7 @@
           },
           {
             "name": "poe2_filter_generate",
-            "description": "Generate from live prices or offline_snapshot. Choose cn-very-strict for Chinese rules.",
+            "description": "Generate a build-aware PoE2 filter from prices, PoB XML, or `pob4agents` JSON.",
             "inputSchema": {
               "properties": {
                 "strictness": {
@@ -961,6 +1036,12 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "build_profile": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
                 },
                 "highlight_bases": {
                   "type": [
@@ -1044,7 +1125,7 @@
           },
           {
             "name": "poe2_filter_restyle",
-            "description": "NeverSink tier/file. base_only=false adds prices.",
+            "description": "NeverSink tier/file. base_only=false injects live prices and build_profile highlights.",
             "inputSchema": {
               "properties": {
                 "source": {
@@ -1109,6 +1190,12 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "build_profile": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
                 },
                 "highlight_bases": {
                   "type": [
@@ -1414,6 +1501,55 @@
             }
           },
           {
+            "name": "poe2_evaluate_upgrades",
+            "description": "Rank `pob4agents` DPS/EHP upgrades per Divine and price multi-step craft/omen EV live.",
+            "inputSchema": {
+              "properties": {
+                "candidates": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "craft_plan": {
+                  "type": "object"
+                },
+                "budget": {
+                  "type": [
+                    "string",
+                    "number",
+                    "integer"
+                  ]
+                },
+                "dps_weight": {
+                  "default": 1.0,
+                  "type": "number"
+                },
+                "ehp_weight": {
+                  "default": 0.5,
+                  "type": "number"
+                },
+                "sort_by": {
+                  "default": "composite",
+                  "enum": [
+                    "composite",
+                    "dps_per_divine",
+                    "ehp_per_divine",
+                    "cost"
+                  ],
+                  "type": "string"
+                },
+                "league": {
+                  "type": "string"
+                },
+                "force_refresh": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          },
+          {
             "name": "poe2_scan_arbitrage",
             "description": "Scan currency exchange arbitrage, conversion spreads, currency chains or Gold ladders.",
             "inputSchema": {
@@ -1634,7 +1770,7 @@
           },
           {
             "name": "poe2_status",
-            "description": "Readiness, gamedata status and observed GGG rate limits.",
+            "description": "Combined stack readiness (`poe2brain` + local `pob4agents`), gamedata DB, and GGG limits.",
             "inputSchema": {
               "properties": {
                 "rate_limits": {
@@ -1668,7 +1804,7 @@
           },
           {
             "name": "loot_filter",
-            "description": "Generate or restyle a validated PoE2 loot filter.",
+            "description": "Generate or restyle a validated build-aware PoE2 loot filter.",
             "arguments": [
               {
                 "name": "strictness",
@@ -1677,6 +1813,20 @@
               {
                 "name": "theme",
                 "required": false
+              }
+            ]
+          },
+          {
+            "name": "dual_stack_upgrade",
+            "description": "End-to-end pob4agents + poe2brain build upgrade, craft EV, and loot filter workflow.",
+            "arguments": [
+              {
+                "name": "goal",
+                "required": true
+              },
+              {
+                "name": "budget",
+                "required": true
               }
             ]
           },

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Protocol contracts for the lean 14-tool companion MCP server."""
+"""Protocol contracts for the lean 15-tool companion MCP server."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from poe2brain.mcp import (
 )
 from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES
 
-EXPECTED_14_TOOLS = (
+EXPECTED_15_TOOLS = (
     "poe2_filter_presets",
     "poe2_filter_generate",
     "poe2_filter_restyle",
@@ -31,6 +31,7 @@ EXPECTED_14_TOOLS = (
     "poe2_ninja_search",
     "poe2_ninja_character",
     "poe2_market_economy",
+    "poe2_evaluate_upgrades",
     "poe2_scan_arbitrage",
     "poe2_farming_strategy",
     "poe2_search_knowledge",
@@ -40,17 +41,17 @@ EXPECTED_14_TOOLS = (
 )
 
 
-def test_exact_14_tool_contract() -> None:
+def test_exact_15_tool_contract() -> None:
     registry_names = tuple(fn.__name__ for fn in _MCP_TOOL_REGISTRY)
-    assert registry_names == EXPECTED_14_TOOLS
-    assert CORE_MCP_TOOL_NAMES == frozenset(EXPECTED_14_TOOLS)
+    assert registry_names == EXPECTED_15_TOOLS
+    assert CORE_MCP_TOOL_NAMES == frozenset(EXPECTED_15_TOOLS)
 
 
 @pytest.mark.parametrize(
     ("env", "flags"),
     [("", []), ("full", []), ("core", ["--profile", "core"])],
 )
-async def test_stdio_profile_exposes_exact_14_tools(
+async def test_stdio_profile_exposes_exact_15_tools(
     tmp_path: Path, env: str, flags: list[str]
 ) -> None:
     params = StdioServerParameters(
@@ -67,13 +68,15 @@ async def test_stdio_profile_exposes_exact_14_tools(
         await client.initialize()
         listing = await client.list_tools()
         names = tuple(t.name for t in listing.tools)
-        assert names == EXPECTED_14_TOOLS
+        assert names == EXPECTED_15_TOOLS
 
         status_res = await client.call_tool("poe2_status", {})
         assert not status_res.isError
         status = json.loads(status_res.content[0].text)
-        assert status["tool_count"] == 14
+        assert status["tool_count"] == 15
         assert status["companion_of"] == "Path-of-Agents/pob4agents"
+        assert "pob4agents" in status
+        assert "dual_stack_ready" in status
 
         presets_res = await client.call_tool("poe2_filter_presets", {})
         assert not presets_res.isError
@@ -88,7 +91,7 @@ async def test_key_companion_tools_direct_and_mcp(
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
 
     status = core_tools.poe2_status()
-    assert status["tool_count"] == 14
+    assert status["tool_count"] == 15
 
     presets = filter_tools.poe2_filter_presets()
     assert "visual_themes" in presets

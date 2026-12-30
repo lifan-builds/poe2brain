@@ -58,11 +58,14 @@ def collect_engine_status() -> Any:
         get_gamedata_db_path,
     )
     from poe2brain.impersonate import impersonation_enabled
-    from poe2brain.models.common import EngineStatus
+    from poe2brain.models.common import EngineStatus, Pob4AgentsStatus
     from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES
+    from poe2brain.setup.pob4agents import detect_pob4agents
 
     db_path = get_gamedata_db_path()
+    db_ready = db_path.is_file()
     realm = get_game_realm()
+    pob4agents_info = Pob4AgentsStatus.model_validate(detect_pob4agents())
     return EngineStatus(
         game_realm=realm,
         version=__version__,
@@ -72,10 +75,12 @@ def collect_engine_status() -> Any:
         default_league=None if realm == GameRealm.CN else DEFAULT_LEAGUE,
         cache_dir=str(get_cache_dir()),
         bundled_data_dir=str(BUNDLED_DATA_DIR),
-        gamedata_db_ready=db_path.is_file(),
+        gamedata_db_ready=db_ready,
         browser_impersonation=impersonation_enabled(),
         companion_of="Path-of-Agents/pob4agents",
         tool_count=len(CORE_MCP_TOOL_NAMES),
+        pob4agents=pob4agents_info,
+        dual_stack_ready=bool(db_ready and pob4agents_info.detected),
     )
 
 
@@ -472,7 +477,7 @@ def _build_typer_app() -> Any:
         name="poe2",
         cls=_PoE2CliGroup,
         help=(
-            "poe2brain — 14-tool PoE2 companion CLI & MCP pack paired with "
+            "poe2brain — 15-tool PoE2 companion CLI & MCP pack paired with "
             "Path-of-Agents/pob4agents. Run 'poe2 mcp' for stdio MCP.\n\n"
             "Universal --json output flags: "
             "--compact | --fields <dot.paths> | --json-out <file> | --max-bytes <N> | --full "

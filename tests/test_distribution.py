@@ -69,7 +69,7 @@ def test_uvx_entry_and_doctor(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(mcp_clients, "REPO_ROOT", tmp_path)
     monkeypatch.setattr("sys.prefix", str(tmp_path / "custom" / "archive-v0" / "build"))
     report = doctor.run_doctor(repo_dir=tmp_path, home=tmp_path)
-    assert report["tool_count"] == 14
+    assert report["tool_count"] == 15
     assert report["companion_of"] == "Path-of-Agents/pob4agents"
     entry = mcp_clients.build_mcp_server_entry(profile="core")
     assert entry["args"] == [

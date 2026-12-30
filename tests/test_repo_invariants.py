@@ -98,7 +98,7 @@ def test_fast_common_fallbacks_stay_synced_with_config() -> None:
     from poe2brain.config import DEFAULT_LEAGUE
 
     assert _fast_common._DEFAULT_LEAGUE_FALLBACK == DEFAULT_LEAGUE
-    assert _fast_common._COMPANION_TOOL_COUNT == 14
+    assert _fast_common._COMPANION_TOOL_COUNT == 15
 
 
 def test_only_strict_legal_check_requires_both_header_lines(tmp_path: Path, monkeypatch) -> None:

@@ -522,7 +522,7 @@ async def test_cli_and_mcp_status() -> None:
     assert parsed["version"] == __version__
     assert parsed["patch"] == POE2_PATCH
     assert parsed["default_league"] == DEFAULT_LEAGUE
-    assert parsed["tool_count"] == 14
+    assert parsed["tool_count"] == 15
 
     assert mcp.name == "poe2brain"
     tools = await mcp.list_tools()

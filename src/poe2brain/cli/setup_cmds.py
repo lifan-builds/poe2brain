@@ -72,6 +72,13 @@ def version_cmd(json_output: JsonOpt = False) -> None:
             f"(PoE2 [bold]{status.patch}[/bold])"
         )
         console.print(f"  Companion of : {status.companion_of} ({status.tool_count} MCP tools)")
+        p4a = status.pob4agents
+        if p4a.detected:
+            ver = p4a.version or "unknown"
+            eng = "engine ready" if p4a.engine_ready else "engine unbootstrapped"
+            console.print(f"  Dual stack   : READY (pob2 {ver} @ {p4a.binary_path}, {eng})")
+        else:
+            console.print("  Dual stack   : poe2brain-only (pob2 CLI not detected on PATH)")
         console.print(f"  Game realm   : {status.game_realm or 'unset (poe2 init)'}")
         if status.default_league:
             console.print(f"  Intl. league : {status.default_league}")
@@ -140,6 +147,17 @@ def doctor_cmd(
         console.print(f"  uv path      : {d['uv_path'] or '[red]missing[/red]'}")
         db_ok = "[green]ready[/green]" if d["gamedata_db_ready"] else "[red]missing[/red]"
         console.print(f"  Gamedata DB  : {db_ok}")
+        p4a = d.get("pob4agents") or {}
+        if p4a.get("detected"):
+            p4a_ver = p4a.get("version") or "unknown"
+            console.print(
+                f"  pob4agents   : [green]ready[/green] (pob2 {p4a_ver} @ {p4a.get('binary_path')})"
+            )
+        else:
+            console.print(
+                "  pob4agents   : [yellow]not detected[/yellow] "
+                "(optional companion: https://github.com/Path-of-Agents/pob4agents)"
+            )
         console.print(f"  Cache dir    : {d['cache_dir']} ({d['cache_size_mb']} MB)")
         detected = [k for k, v in d["clients"].items() if v["detected"]] or ["none"]
         configured = [k for k, v in d["clients"].items() if v["configured"]] or ["none"]
@@ -183,7 +201,7 @@ def setup_mcp_cmd(
         typer.Option(
             "--profile",
             envvar="POE2BRAIN_MCP_PROFILE",
-            help="MCP profile ('core' or 'full'; both expose the 14 companion tools).",
+            help="MCP profile ('core' or 'full'; both expose the 15 companion tools).",
         ),
     ] = "core",
     copy: Annotated[

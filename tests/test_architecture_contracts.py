@@ -18,6 +18,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.filters.sections",
     "poe2brain.filters.coop",
+    "poe2brain.filters.build_profile",
     "poe2brain.filters.theme_presets",
     "poe2brain.filters.themes",
     "poe2brain.filters.generator",
@@ -72,8 +73,10 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.trade.economy_sources",
     "poe2brain.trade.economy_bosses",
     "poe2brain.trade.economy",
+    "poe2brain.trade.upgrade_ev",
     "poe2brain.trade",
     # Setup / MCP / CLI
+    "poe2brain.setup.pob4agents",
     "poe2brain.setup",
     "poe2brain.mcp",
     "poe2brain.cli",

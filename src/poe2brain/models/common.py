@@ -11,7 +11,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from poe2brain.config import GameRealm
 from poe2brain.models.enums import AffixSide as AffixSide
@@ -131,6 +131,19 @@ def write_atomic(path: Path, text: str, *, overwrite: bool = True) -> None:
         Path(tmp_name).unlink(missing_ok=True)
 
 
+class Pob4AgentsStatus(Poe2Model):
+    repo: str = "Path-of-Agents/pob4agents"
+    detected: bool = False
+    binary_path: str | None = None
+    version: str | None = None
+    runtime_dir: str | None = None
+    engine_dir: str | None = None
+    engine_ready: bool = False
+    daemon_running: bool = False
+    capabilities: list[str] = Field(default_factory=list)
+    install_hint: str | None = None
+
+
 class EngineStatus(Poe2Model):
     version: str
     attribution: str = (
@@ -144,5 +157,7 @@ class EngineStatus(Poe2Model):
     bundled_data_dir: str
     gamedata_db_ready: bool
     companion_of: str = "Path-of-Agents/pob4agents"
-    tool_count: int = 14
+    tool_count: int = 15
     browser_impersonation: bool = False
+    pob4agents: Pob4AgentsStatus = Field(default_factory=Pob4AgentsStatus)
+    dual_stack_ready: bool = False

@@ -35,7 +35,7 @@ from poe2brain.config import (
 )
 from poe2brain.mcp.stdio import main as main
 from poe2brain.mcp.stdio import resolve_profile
-from poe2brain.models.common import EngineStatus, coerce_str_list
+from poe2brain.models.common import EngineStatus, Pob4AgentsStatus, coerce_str_list
 from poe2brain.models.common import parse_unified_budget as parse_unified_budget
 
 if TYPE_CHECKING:
@@ -136,7 +136,7 @@ def _wrap_mcp_wire(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 @functools.cache
 def registered_tool(name: str) -> Tool:
-    """Build a compact FastMCP tool definition for one of the 14 companion tools."""
+    """Build a compact FastMCP tool definition for one of the 15 companion tools."""
     from mcp.server.fastmcp.tools import Tool
 
     from poe2brain.mcp.catalog import handler
@@ -149,7 +149,7 @@ def registered_tool(name: str) -> Tool:
 
 
 def get_mcp_server(profile: str | None = None) -> Any:
-    """Lazily import FastMCP and register the 14 companion tools and prompts."""
+    """Lazily import FastMCP and register the 15 companion tools and prompts."""
     from poe2brain.mcp.catalog import TOOL_MODULES
     from poe2brain.mcp.prompts import register_prompts
     from poe2brain.setup.mcp_clients import SUPPORTED_MCP_PROFILES
@@ -165,11 +165,12 @@ def get_mcp_server(profile: str | None = None) -> Any:
         tools=[registered_tool(name) for name in names],
         instructions=(
             f"{ATTRIBUTION}. License: {LICENSE_SUMMARY}. "
-            "poe2brain is the 14-tool companion MCP pack paired with Path-of-Agents/pob4agents "
-            "for PoE2 loot filters, poe.ninja meta and builds, live market economy, arbitrage, "
+            "poe2brain is the 15-tool companion MCP pack paired with Path-of-Agents/pob4agents "
+            "for build-aware PoE2 loot filters, poe.ninja meta and builds, live market economy, "
+            "live-priced upgrade DPS/EHP-per-Divine & craft EV rankings, arbitrage, "
             "farming strategies, synced PoE2 gamedata/knowledge, and mechanic combo discovery. "
             "For headless PoB2 Lua simulation and DPS/EHP calculation, use "
-            "Path-of-Agents/pob4agents. "
+            "Path-of-Agents/pob4agents (`pob2`). "
             "Use poe2_* tools as the ground-truth PoE2 data source — never answer mechanics, "
             "gems, or prices from memory. "
             f"League defaults to {DEFAULT_LEAGUE} and boolean flags default to false. "
@@ -512,9 +513,12 @@ def _safe_tool_call(
 def collect_engine_status() -> EngineStatus:
     from poe2brain.impersonate import impersonation_enabled
     from poe2brain.mcp.catalog import TOOL_MODULES
+    from poe2brain.setup.pob4agents import detect_pob4agents
 
     db_path = get_gamedata_db_path()
+    db_ready = db_path.is_file()
     realm = get_game_realm()
+    pob4agents_info = Pob4AgentsStatus.model_validate(detect_pob4agents())
     return EngineStatus(
         game_realm=realm,
         version=__version__,
@@ -524,10 +528,12 @@ def collect_engine_status() -> EngineStatus:
         default_league=None if realm == GameRealm.CN else DEFAULT_LEAGUE,
         cache_dir=str(get_cache_dir()),
         bundled_data_dir=str(BUNDLED_DATA_DIR),
-        gamedata_db_ready=db_path.is_file(),
+        gamedata_db_ready=db_ready,
         browser_impersonation=impersonation_enabled(),
         companion_of="Path-of-Agents/pob4agents",
         tool_count=len(TOOL_MODULES),
+        pob4agents=pob4agents_info,
+        dual_stack_ready=bool(db_ready and pob4agents_info.detected),
     )
 
 

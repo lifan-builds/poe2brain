@@ -215,6 +215,16 @@ def filter_generate_cmd(
         str | None,
         typer.Option("--slots", help="Comma-separated persisted PoB2 slots for co-op party union."),
     ] = None,
+    build_profile: Annotated[
+        str | None,
+        typer.Option(
+            "--build-profile",
+            help=(
+                "JSON string or .json file from `pob2 summary/items --json`, "
+                "`poe2_ninja_character`, or structured build needs."
+            ),
+        ),
+    ] = None,
     highlight_base: Annotated[
         list[str] | None,
         typer.Option(
@@ -301,6 +311,7 @@ def filter_generate_cmd(
             pob=pob,
             slot=slot,
             slots=slots,
+            build_profile=build_profile,
             highlight_bases=highlight_base,
             hide_classes=hide_class,
             min_gem_level=min_gem_level,
@@ -397,6 +408,16 @@ def filter_restyle_cmd(
     slots: Annotated[
         str | None,
         typer.Option("--slots", help="Comma-separated persisted PoB2 slots for co-op party union."),
+    ] = None,
+    build_profile: Annotated[
+        str | None,
+        typer.Option(
+            "--build-profile",
+            help=(
+                "JSON string or .json file from `pob2 summary/items --json`, "
+                "`poe2_ninja_character`, or structured build needs."
+            ),
+        ),
     ] = None,
     highlight_base: Annotated[
         list[str] | None,
@@ -497,6 +518,7 @@ def filter_restyle_cmd(
             pob=pob,
             slot=slot,
             slots=slots,
+            build_profile=build_profile,
             highlight_bases=highlight_base,
             hide_classes=hide_class,
             min_gem_level=min_gem_level,

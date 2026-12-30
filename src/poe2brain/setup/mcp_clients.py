@@ -26,6 +26,7 @@ CORE_MCP_TOOL_NAMES: frozenset[str] = frozenset(
         "poe2_ninja_search",
         "poe2_ninja_character",
         "poe2_market_economy",
+        "poe2_evaluate_upgrades",
         "poe2_scan_arbitrage",
         "poe2_farming_strategy",
         "poe2_search_knowledge",

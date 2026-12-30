@@ -6,4 +6,6 @@ Use `poe2_filter_presets` to choose a starting point. Prefer `poe2_filter_restyl
 
 For live tiers try `poe2_filter_restyle(source="strict", base_only=false, out_path="upgrades.filter")`. Check `validation`, `price_source` and `base_samples`. Unique highlights identify possible drops by base.
 
+For build-aware filters paired with `pob4agents` or `poe2_ninja_character`, pass the structured JSON directly to `poe2_filter_generate(build_profile=...)` or `poe2_filter_restyle(source=..., build_profile=...)` (CLI: `--build-profile path.json`). Supported fields include `class_name`/`ascendancy_name`, `weapon_bases`, `armour_bases`, `target_bases`, `target_uniques` (auto-resolved to live PoE2 BaseTypes via SQLite for drop & chancing highlights), `target_omens`/`crafting_currencies`, `resist_gaps`, `stat_gaps`/`attrDeficits`, `budget_tier` (`league_start|mid|endgame|mirror` auto-selects strictness & `min_ilvl`), or raw `pob2 summary/items/diagnose --json` payloads. Inspect `build_tailoring` and `validation` in the response.
+
 Validate external files with `poe2_filter_validate`. Use `poe2 filter simulate` to check rule order. Install only on explicit request. On cn ask for the in-game filter folder and avoid `WeGameFilters`.

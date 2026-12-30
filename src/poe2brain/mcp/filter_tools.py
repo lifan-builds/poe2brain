@@ -189,8 +189,10 @@ def _resolve_build_filter_context(
     pob: str | None,
     slot: str | None,
     slots: Sequence[str] | str | None = None,
+    build_profile: Mapping[str, Any] | str | Path | None = None,
 ) -> tuple[BuildFilterContext | None, tuple[Path, str] | None]:
     from poe2brain.config import get_pob_slot_snapshot_path
+    from poe2brain.filters.build_profile import parse_build_profile
     from poe2brain.filters.coop import (
         extract_build_filter_context_from_xml,
         get_archetype_filter_context,
@@ -201,21 +203,32 @@ def _resolve_build_filter_context(
     new_slot = None
     extra_slots = common._coerce_csv_or_list(slots)
 
+    if build_profile is not None:
+        if not (isinstance(build_profile, str) and not build_profile.strip()):
+            contexts.append(parse_build_profile(build_profile))
+
     if pob is not None and pob.strip():
+        pob_trimmed = pob.strip()
         target_slot = slot.strip() if slot and "," not in slot else None
-        profile = pob.strip().startswith("archetype:")
-        fast_xml = None if profile else _try_decode_pob_source_to_xml_fast(pob.strip())
-        if profile:
-            contexts.append(get_archetype_filter_context(pob.strip().removeprefix("archetype:")))
-        elif fast_xml is not None:
-            contexts.append(extract_build_filter_context_from_xml(fast_xml))
+        if pob_trimmed.startswith("{"):
+            contexts.append(parse_build_profile(pob_trimmed))
         else:
-            raise ValueError(
-                "Could not decode PoB2 share code, XML, or URL for filter tailoring. "
-                "Pass a PoB2 share code, XML file, poe.ninja URL, or archetype:<name>."
-            )
-        if target_slot and fast_xml:
-            new_slot = (get_pob_slot_snapshot_path(target_slot), fast_xml)
+            profile = pob_trimmed.startswith("archetype:")
+            fast_xml = None if profile else _try_decode_pob_source_to_xml_fast(pob_trimmed)
+            if profile:
+                contexts.append(
+                    get_archetype_filter_context(pob_trimmed.removeprefix("archetype:"))
+                )
+            elif fast_xml is not None:
+                contexts.append(extract_build_filter_context_from_xml(fast_xml))
+            else:
+                raise ValueError(
+                    "Could not decode PoB2 share code, XML, URL, or JSON build profile for filter "
+                    "tailoring. Pass a PoB2 share code, XML file, poe.ninja URL, build_profile "
+                    "JSON, or archetype:<name>."
+                )
+            if target_slot and fast_xml:
+                new_slot = (get_pob_slot_snapshot_path(target_slot), fast_xml)
         for s_name in extra_slots:
             if s_name == target_slot:
                 continue
@@ -426,6 +439,7 @@ def execute_filter_generate(
     pob: str | None = None,
     slot: str | None = None,
     slots: Sequence[str] | str | None = None,
+    build_profile: Mapping[str, Any] | str | Path | None = None,
     highlight_bases: Sequence[str] | str | None = None,
     hide_classes: Sequence[str] | str | None = None,
     min_gem_level: int | None = None,
@@ -441,6 +455,7 @@ def execute_filter_generate(
     include_text: bool = False,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
+    from poe2brain.filters.build_profile import BUDGET_TIER_STRICTNESS, summarize_build_tailoring
     from poe2brain.filters.cn_very_strict import DEFAULT_NAME, PRESET
     from poe2brain.filters.preview import render_filter_preview_html, save_filter_files
     from poe2brain.filters.sections import parse_custom_rules
@@ -448,7 +463,15 @@ def execute_filter_generate(
 
     cn = get_game_realm() == GameRealm.CN
     target_dir = resolve_filter_install_dir(install_dir) if install else None
-    strict_tier = _resolve_strictness_tier(strictness or "semi_strict")
+    build_ctx, new_slot = _resolve_build_filter_context(
+        pob=pob, slot=slot, slots=slots, build_profile=build_profile
+    )
+    if strictness is not None:
+        strict_tier = _resolve_strictness_tier(strictness)
+    elif build_ctx is not None and build_ctx.budget_tier is not None:
+        strict_tier = BUDGET_TIER_STRICTNESS[build_ctx.budget_tier]
+    else:
+        strict_tier = StrictnessTier.SEMI_STRICT
     resolved_out = Path(out_path).expanduser() if out_path is not None else None
     if preset is not None and preset != PRESET:
         raise ValueError(f"Unknown generator preset {preset!r}. Expected {PRESET}.")
@@ -479,7 +502,6 @@ def execute_filter_generate(
             from poe2brain.filters.themes import with_neversink_sounds
 
             resolved_theme = with_neversink_sounds(resolved_theme)
-    build_ctx, new_slot = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
     custom_rules = parse_custom_rules(
         highlight_bases=highlight_bases,
         hide_classes=hide_classes,
@@ -570,6 +592,8 @@ def execute_filter_generate(
             out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
     if result.theme_id != PRESET or sound_pack is not None:
         out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
+    if build_ctx is not None:
+        out["build_tailoring"] = summarize_build_tailoring(build_ctx, gen.index)
     return _finish_filter_output(
         out,
         text=result.filter_text,
@@ -595,6 +619,7 @@ def execute_filter_restyle(
     pob: str | None = None,
     slot: str | None = None,
     slots: Sequence[str] | str | None = None,
+    build_profile: Mapping[str, Any] | str | Path | None = None,
     highlight_bases: Sequence[str] | str | None = None,
     hide_classes: Sequence[str] | str | None = None,
     min_gem_level: int | None = None,
@@ -611,6 +636,7 @@ def execute_filter_restyle(
     overwrite: bool = False,
     include_text: bool = False,
 ) -> dict[str, Any]:
+    from poe2brain.filters.build_profile import summarize_build_tailoring
     from poe2brain.filters.preview import render_filter_preview_html, save_filter_files
     from poe2brain.filters.sections import parse_custom_rules
     from poe2brain.filters.themes import audit_theme_cvd, get_visual_theme, parse_look_intent
@@ -682,7 +708,9 @@ def execute_filter_restyle(
     resolved_theme = _resolve_visual_theme(theme, look, cvd_safe=eff_cvd, default_preset=None)
     if not (eff_sound_style or custom_callouts or eff_warm_night or lowpass_hz is not None):
         eff_sound_style = "none"
-    build_ctx, new_slot = _resolve_build_filter_context(pob=pob, slot=slot, slots=slots)
+    build_ctx, new_slot = _resolve_build_filter_context(
+        pob=pob, slot=slot, slots=slots, build_profile=build_profile
+    )
     custom_rules = parse_custom_rules(
         highlight_bases=highlight_bases,
         hide_classes=hide_classes,
@@ -749,6 +777,8 @@ def execute_filter_restyle(
     ):
         out["cvd_audit"] = audit_theme_cvd(resolved_theme).model_dump(mode="json")
     out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
+    if build_ctx is not None:
+        out["build_tailoring"] = summarize_build_tailoring(build_ctx, adapter.generator.index)
     return _finish_filter_output(
         out,
         text=result.filter_text,
@@ -994,6 +1024,7 @@ def poe2_filter_generate(
     pob: str | None = None,
     slot: str | None = None,
     slots: list[str] | str | None = None,
+    build_profile: dict[str, Any] | str | None = None,
     highlight_bases: list[str] | str | None = None,
     hide_classes: list[str] | str | None = None,
     min_gem_level: int | None = None,
@@ -1014,7 +1045,7 @@ def poe2_filter_generate(
     offline_snapshot: str | None = None,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
-    """Generate from live prices or offline_snapshot. Choose cn-very-strict for Chinese rules."""
+    """Generate a build-aware PoE2 filter from prices, PoB XML, or `pob4agents` JSON."""
     return common._safe_tool_call(
         lambda: execute_filter_generate(
             strictness=strictness,
@@ -1035,6 +1066,7 @@ def poe2_filter_generate(
             pob=pob,
             slot=slot,
             slots=slots,
+            build_profile=build_profile,
             highlight_bases=highlight_bases,
             hide_classes=hide_classes,
             min_gem_level=min_gem_level,
@@ -1067,6 +1099,7 @@ def poe2_filter_restyle(
     pob: str | None = None,
     slot: str | None = None,
     slots: list[str] | str | None = None,
+    build_profile: dict[str, Any] | str | None = None,
     highlight_bases: list[str] | str | None = None,
     hide_classes: list[str] | str | None = None,
     min_gem_level: int | None = None,
@@ -1083,7 +1116,7 @@ def poe2_filter_restyle(
     overwrite: bool = False,
     include_text: bool = False,
 ) -> dict[str, Any]:
-    """NeverSink tier/file. base_only=false adds prices."""
+    """NeverSink tier/file. base_only=false injects live prices and build_profile highlights."""
     return common._safe_tool_call(
         lambda: execute_filter_restyle(
             source=source,
@@ -1101,6 +1134,7 @@ def poe2_filter_restyle(
             pob=pob,
             slot=slot,
             slots=slots,
+            build_profile=build_profile,
             highlight_bases=highlight_bases,
             hide_classes=hide_classes,
             min_gem_level=min_gem_level,

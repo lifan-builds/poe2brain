@@ -94,6 +94,123 @@ def econ_price_cmd(
     _run_cli(json_output, _compute, _render)
 
 
+@econ_app.command("evaluate")
+def econ_evaluate_cmd(
+    spec: Annotated[
+        str,
+        typer.Argument(
+            help=(
+                "JSON string or .json file with `candidates` (pob4agents DPS/EHP deltas) "
+                "and/or `craft_plan` (omen/currency steps + hit_probability)."
+            )
+        ),
+    ],
+    budget: Annotated[
+        str | None,
+        typer.Option("--budget", help="Optional budget cap (e.g. '10d' or '500ex')."),
+    ] = None,
+    sort_by: Annotated[
+        str,
+        typer.Option(
+            "--sort-by",
+            help="Ranking metric: composite | dps_per_divine | ehp_per_divine | cost.",
+        ),
+    ] = "composite",
+    league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
+    force_refresh: Annotated[
+        bool, typer.Option("--refresh", "--no-cache", help="Force live economy refresh.")
+    ] = False,
+    json_output: JsonOpt = False,
+) -> None:
+    """Rank `pob4agents` upgrade candidates by DPS/EHP-per-Divine and price craft/omen EV live."""
+    from poe2brain.mcp.trade_tools import execute_evaluate_upgrades
+
+    def _compute() -> dict[str, Any]:
+        raw = spec.strip()
+        if raw.startswith(("{", "[")):
+            payload = json.loads(raw)
+        else:
+            p = Path(raw).expanduser()
+            if not p.is_file():
+                raise FileNotFoundError(f"Evaluation spec file not found: {spec}")
+            payload = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(payload, list):
+            payload = {"candidates": payload}
+        if not isinstance(payload, dict):
+            raise ValueError("Evaluation spec must be a JSON object or candidate list.")
+        return execute_evaluate_upgrades(
+            candidates=payload.get("candidates"),
+            craft_plan=payload.get("craft_plan"),
+            budget=budget or payload.get("budget"),
+            dps_weight=float(payload.get("dps_weight", 1.0)),
+            ehp_weight=float(payload.get("ehp_weight", 0.5)),
+            sort_by=sort_by,  # type: ignore[arg-type]
+            league=league,
+            force_refresh=force_refresh,
+        )
+
+    def _render(data: dict[str, Any]) -> None:
+        rates = data["reference_rates"]
+        div_ex = rates["divine_exalted"]
+        div_s = f"{div_ex:.1f} Ex" if div_ex is not None else "N/A"
+        console.print(
+            f"[bold cyan]Upgrade & Craft EV Evaluation[/bold cyan] — {data['league']} "
+            f"(1 Div = {div_s})"
+        )
+        if data.get("candidates"):
+            tbl = Table(title="Ranked Upgrade Candidates")
+            tbl.add_column("#", justify="right")
+            tbl.add_column("Candidate", style="bold")
+            tbl.add_column("Path", style="cyan")
+            tbl.add_column("Cost (Div)", justify="right")
+            tbl.add_column("DPS/Div", justify="right", style="green")
+            tbl.add_column("EHP/Div", justify="right")
+            for row in data["candidates"]:
+                cost_s = (
+                    f"{row['effective_cost_div']:.2f}"
+                    if row.get("effective_cost_div") is not None
+                    else "N/A"
+                )
+                dps_s = (
+                    f"{row['dps_per_divine']:,.1f}"
+                    if row.get("dps_per_divine") is not None
+                    else (
+                        f"{row['dps_pct_per_divine']:.2f}%/d"
+                        if row.get("dps_pct_per_divine") is not None
+                        else "-"
+                    )
+                )
+                ehp_s = (
+                    f"{row['ehp_per_divine']:,.1f}"
+                    if row.get("ehp_per_divine") is not None
+                    else "-"
+                )
+                tbl.add_row(
+                    str(row["rank"]),
+                    row["name"],
+                    row["recommended_acquisition"],
+                    cost_s,
+                    dps_s,
+                    ehp_s,
+                )
+            console.print(tbl)
+        if cp := data.get("craft_plan"):
+            mean_d = _price_text(cp.get("total_mean_div"))
+            p80_d = _price_text(cp.get("total_p80_div"))
+            p90_d = _price_text(cp.get("total_p90_div"))
+            console.print(
+                f"  Craft EV ({cp['name']}): mean={mean_d} Div | P80={p80_d} Div | P90={p90_d} Div"
+            )
+            if bvc := cp.get("buy_vs_craft"):
+                console.print(
+                    f"  Buy-vs-Craft: {bvc['verdict']} "
+                    f"(buy={_price_text(bvc.get('buy_price_div'))} Div, "
+                    f"savings={_price_text(bvc.get('savings_div'))} Div)"
+                )
+
+    _run_cli(json_output, _compute, _render)
+
+
 @econ_app.command("history")
 def econ_history_cmd(
     item: Annotated[str, typer.Argument(help="Item name, currency slug, or Scout item ID.")],

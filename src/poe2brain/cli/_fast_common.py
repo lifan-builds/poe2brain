@@ -11,7 +11,7 @@ from typing import Any
 
 _LARGE_PAYLOAD_THRESHOLD_BYTES = 16_384
 _DEFAULT_LEAGUE_FALLBACK = "Conquerors of Wraeclast"
-_COMPANION_TOOL_COUNT = 14
+_COMPANION_TOOL_COUNT = 15
 
 
 def _fast_repo_root() -> str:
@@ -244,9 +244,12 @@ def _fast_version_json(
     max_bytes: int | None,
 ) -> int | None:
     from poe2brain import ATTRIBUTION, LICENSE_SPDX, __version__
+    from poe2brain.setup.pob4agents import detect_pob4agents
 
     db_path = _fast_gamedata_db_path()
+    db_ready = os.path.isfile(db_path)
     realm = _fast_game_realm()
+    pob4agents = detect_pob4agents()
     payload: dict[str, Any] = {
         "version": __version__,
         "attribution": ATTRIBUTION,
@@ -256,10 +259,12 @@ def _fast_version_json(
         "game_realm": realm,
         "cache_dir": _fast_cache_dir(),
         "bundled_data_dir": _fast_bundled_data_dir(),
-        "gamedata_db_ready": os.path.isfile(db_path),
+        "gamedata_db_ready": db_ready,
         "browser_impersonation": _fast_impersonation_enabled(),
         "companion_of": "Path-of-Agents/pob4agents",
         "tool_count": _COMPANION_TOOL_COUNT,
+        "pob4agents": pob4agents,
+        "dual_stack_ready": bool(db_ready and pob4agents["detected"]),
     }
     if not _emit_fast_json_raw(
         payload,

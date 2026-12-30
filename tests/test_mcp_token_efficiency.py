@@ -85,8 +85,8 @@ def test_mcp_list_tools_schema_compaction_and_budget() -> None:
         )
 
     full_wire, core_wire = asyncio.run(_collect())
-    assert len(full_wire) == 14
-    assert len(core_wire) == 14
+    assert len(full_wire) == 15
+    assert len(core_wire) == 15
     assert full_wire == core_wire
 
     for tool_dict in full_wire:
@@ -104,7 +104,7 @@ def test_mcp_list_tools_schema_compaction_and_budget() -> None:
                 )
 
     wire_bytes = len(json.dumps(full_wire, ensure_ascii=False, separators=(",", ":")).encode())
-    assert wire_bytes <= 25_000, f"14-tool tools/list wire JSON regressed to {wire_bytes}B"
+    assert wire_bytes <= 25_000, f"15-tool tools/list wire JSON regressed to {wire_bytes}B"
 
 
 def test_mcp_call_tool_returns_compact_json_and_preserves_python_dict_and_validation() -> None:

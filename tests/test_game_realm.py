@@ -20,7 +20,7 @@ from poe2brain.mcp import (
 )
 
 
-def test_cli_mcp_share_realm_and_expose_14_tools(tmp_path, monkeypatch):
+def test_cli_mcp_share_realm_and_expose_15_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
     runner = CliRunner()
     assert core_tools.poe2_status()["game_realm"] is None
@@ -30,8 +30,13 @@ def test_cli_mcp_share_realm_and_expose_14_tools(tmp_path, monkeypatch):
     assert runner.invoke(app, ["init", "international", "--json"]).exit_code == 0
     assert core_tools.poe2_status()["game_realm"] == "international"
     names = {tool.name for tool in common.get_mcp_server("core")._tool_manager.list_tools()}
-    assert len(names) == 14
-    assert {"poe2_status", "poe2_filter_presets", "poe2_market_economy"} <= names
+    assert len(names) == 15
+    assert {
+        "poe2_status",
+        "poe2_filter_presets",
+        "poe2_market_economy",
+        "poe2_evaluate_upgrades",
+    } <= names
 
 
 def test_cn_prices_and_ladder_do_not_use_international_providers(tmp_path, monkeypatch):

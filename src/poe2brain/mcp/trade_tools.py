@@ -177,6 +177,57 @@ def poe2_market_economy(
     )
 
 
+def execute_evaluate_upgrades(
+    *,
+    candidates: list[dict[str, Any]] | None = None,
+    craft_plan: dict[str, Any] | None = None,
+    budget: str | float | int | None = None,
+    dps_weight: float = 1.0,
+    ehp_weight: float = 0.5,
+    sort_by: Literal["composite", "dps_per_divine", "ehp_per_divine", "cost"] = "composite",
+    league: str = DEFAULT_LEAGUE,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    from poe2brain.trade.upgrade_ev import evaluate_upgrades
+
+    return evaluate_upgrades(
+        common.get_economy_service(),
+        candidates=candidates,
+        craft_plan=craft_plan,
+        budget=budget,
+        dps_weight=dps_weight,
+        ehp_weight=ehp_weight,
+        sort_by=sort_by,
+        league=league,
+        force_refresh=force_refresh,
+    )
+
+
+def poe2_evaluate_upgrades(
+    candidates: list[dict[str, Any]] | None = None,
+    craft_plan: dict[str, Any] | None = None,
+    budget: str | float | int | None = None,
+    dps_weight: float = 1.0,
+    ehp_weight: float = 0.5,
+    sort_by: Literal["composite", "dps_per_divine", "ehp_per_divine", "cost"] = "composite",
+    league: str = DEFAULT_LEAGUE,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Rank `pob4agents` DPS/EHP upgrades per Divine and price multi-step craft/omen EV live."""
+    return common._safe_tool_call(
+        lambda: execute_evaluate_upgrades(
+            candidates=candidates,
+            craft_plan=craft_plan,
+            budget=budget,
+            dps_weight=dps_weight,
+            ehp_weight=ehp_weight,
+            sort_by=sort_by,
+            league=league,
+            force_refresh=force_refresh,
+        )
+    )
+
+
 def execute_farming_strategy(
     *,
     stage: str = "early",

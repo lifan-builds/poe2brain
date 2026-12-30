@@ -10,7 +10,7 @@ from poe2brain.mcp import common
 
 
 def poe2_status(rate_limits: bool = False) -> dict[str, Any]:
-    """Readiness, gamedata status and observed GGG rate limits."""
+    """Combined stack readiness (`poe2brain` + local `pob4agents`), gamedata DB, and GGG limits."""
 
     def _run() -> dict[str, Any]:
         status = common.collect_engine_status()

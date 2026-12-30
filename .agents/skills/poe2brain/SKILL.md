@@ -1,23 +1,31 @@
 ---
 name: poe2brain
-description: Companion PoE2 Tool & MCP pack paired with pob4agents — loot filters, poe.ninja meta & builds, live economy/arbitrage/farming, synced gamedata, and combo discovery.
+description: Companion PoE2 Tool & MCP pack paired with pob4agents — build-aware loot filters, poe.ninja meta & builds, live economy/upgrade & craft EV/arbitrage/farming, synced gamedata, and combo discovery.
 license: MIT
 ---
 
-# poe2brain (14-Tool Companion MCP Pack for `pob4agents`)
+# poe2brain (15-Tool Companion MCP Pack for `pob4agents`)
 
-`poe2brain` is the lean companion Tool/MCP pack paired with [`Path-of-Agents/pob4agents`](https://github.com/Path-of-Agents/pob4agents). Use `pob4agents` for headless PoB2 Lua build calculations/DPS/EHP simulation, and use `poe2brain` for the 14 companion tools below.
+`poe2brain` is the lean 15-tool companion Tool/MCP pack paired with [`Path-of-Agents/pob4agents`](https://github.com/Path-of-Agents/pob4agents) (`pob2`). Use `pob4agents` for headless PoB2 LuaJIT build calculations, DPS/EHP simulation, craft odds, and Trade2 queries, and use `poe2brain` for the 15 zero-collision companion tools below.
 
-Start with `poe2_status`. Honor `_runtime_notices`. If the realm is unset, ask 国服 (`cn`) or 国际服 (`international`) and run `poe2 init <cn|international>` (or set `POE2_REALM`). Use `names_zh` for `cn` and skip international markets. Keep missing values `null`. Stay out of game — zero `POESESSID`, memory inspection, or input automation.
+Start with `poe2_status` to check `dual_stack_ready` (bundled SQLite + live `pob4agents` binary/engine detection) and honor `_runtime_notices`. If the realm is unset, ask 国服 (`cn`) or 国际服 (`international`) and run `poe2 init <cn|international>` (or set `POE2_REALM`). Use `names_zh` for `cn` and skip international markets. Keep missing values `null`. Stay out of game — zero `POESESSID`, memory inspection, or input automation.
 
-## Exact 14 MCP Tools
+## Canonical 5-Step Dual-Stack Workflow
+
+1. **Meta Ladder (`poe2brain`)**: `poe2_ninja_search` / `poe2_meta_ladder` -> `poe2_ninja_character` for verified PoB2 share codes & progression milestones.
+2. **Headless Sim (`pob4agents`)**: `poe2_import_build` / `poe2_diagnose_build` / `poe2_what_if` / `poe2_craft_and_item` for exact LuaJIT DPS/EHP deltas, resist/stat gaps, and craft hit odds.
+3. **Live Economy & Craft EV (`poe2brain`)**: `poe2_evaluate_upgrades` (plus `poe2_market_economy`) to rank candidates by **DPS-per-Divine**, **EHP-per-Divine**, and **Expected / P80 / P90 Craft Cost vs Buy**.
+4. **Trade2 Snipe & Funding (`pob4agents` + `poe2brain`)**: `poe2_trade_and_regex` (`pob4agents`) for targeted item snipes + `poe2_farming_strategy` / `poe2_scan_arbitrage` (`poe2brain`) to fund upgrades.
+5. **Build-Aware Filter (`poe2brain`)**: `poe2_filter_generate(build_profile=<pob4agents or ninja JSON>)` -> `poe2_filter_validate` to highlight exact upgrade bases, chase uniques, omens, and resist/stat gap drops.
+
+## Exact 15 MCP Tools
 
 | Category | Tools | Purpose |
 | :--- | :--- | :--- |
-| **Loot Filters** | `poe2_filter_presets`, `poe2_filter_generate`, `poe2_filter_restyle`, `poe2_filter_validate` | Themes, strictness tiers, custom soundpacks, live-price generation, NeverSink restyling & PoE2 grammar validation |
+| **Loot Filters** | `poe2_filter_presets`, `poe2_filter_generate`, `poe2_filter_restyle`, `poe2_filter_validate` | Themes, strictness tiers, custom soundpacks, `build_profile` tailoring, live-price generation, NeverSink restyling & PoE2 1.0 grammar validation |
 | **poe.ninja Meta & Builds** | `poe2_ninja_snapshots`, `poe2_ninja_search`, `poe2_ninja_character` | Live SC/HC/SSF snapshots, build discovery with `!` negation/presets, character PoB fetch & time-machine timeline |
-| **Economy, Arbitrage & Farming** | `poe2_market_economy`, `poe2_scan_arbitrage`, `poe2_farming_strategy` | Exalted/Divine rates, quotes, 7d history, movers scan, daily replay, boss ticket EV, currency exchange arbitrage/chains/ladders & Atlas farming loops |
+| **Economy, Upgrades & Farming** | `poe2_market_economy`, `poe2_evaluate_upgrades`, `poe2_scan_arbitrage`, `poe2_farming_strategy` | Exalted/Divine rates, quotes, 7d history, movers scan, daily replay, boss ticket EV, live-priced upgrade & Omen/Essence craft EV ranking, currency arbitrage & Atlas farming loops |
 | **Knowledge & Discovery** | `poe2_search_knowledge`, `poe2_meta_ladder`, `poe2_discover_combos` | Synced PoE2 1.0 SQLite gamedata (mechanics, gems, bases, uniques, tree, bosses, patches, wiki), ladder shares & MIG combo/structural discovery |
-| **Runtime** | `poe2_status` | Companion readiness, bundled SQLite DB status, active patch/league & observed GGG rate limits |
+| **Runtime** | `poe2_status` | Live dual-stack readiness (`pob4agents` detection + bundled SQLite), active patch/league & observed GGG rate limits |
 
 Run `poe2 --help` for the companion CLI (`wiki`, `econ`, `ninja`, `filter`, `discover`, `sync`, `translate`, `doctor`, `setup-mcp`, `setup-skill`) with `--json`.

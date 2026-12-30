@@ -33,12 +33,27 @@ def register_prompts(server: FastMCP, profile: str) -> None:
 
     @server.prompt()
     def loot_filter(strictness: str, theme: str = "forbidden_abyss") -> str:
-        """Generate or restyle a validated PoE2 loot filter."""
+        """Generate or restyle a validated build-aware PoE2 loot filter."""
         return (
             f"{rules}Inspect poe2_filter_presets first, then run poe2_filter_generate "
-            f"(strictness={strictness!r}, theme={theme!r}) or poe2_filter_restyle if the user "
-            "supplies an existing filter or NeverSink tier. Verify zero validation errors via "
+            f"(strictness={strictness!r}, theme={theme!r}) — pass `build_profile` from "
+            "`pob4agents` (`pob2 summary/items --json`) or `poe2_ninja_character` to highlight "
+            "exact upgrade bases, chase uniques, omens, and resist/stat gap items — or "
+            "poe2_filter_restyle for an existing filter. Verify zero errors via "
             "poe2_filter_validate and report the output file path and tier highlights."
+        )
+
+    @server.prompt()
+    def dual_stack_upgrade(goal: str, budget: str) -> str:
+        """End-to-end pob4agents + poe2brain build upgrade, craft EV, and loot filter workflow."""
+        return (
+            f"{rules}Run the combined dual-stack loop for {goal!r} within {budget!r}: "
+            "(1) Discover meta/sleeper benchmarks via poe2_meta_ladder and poe2_ninja_search, "
+            "(2) Simulate build DPS/EHP deltas, resist gaps, and craft odds via "
+            "pob4agents (`pob2`), "
+            "(3) Rank candidates by live DPS/EHP-per-Divine and price multi-step omen/currency "
+            "craft EV via poe2_evaluate_upgrades, and (4) Compile a build-aware `.filter` via "
+            "poe2_filter_generate(build_profile=...) and validate it with poe2_filter_validate."
         )
 
     @server.prompt()

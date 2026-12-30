@@ -106,6 +106,15 @@ def merge_build_filter_contexts(contexts: Sequence[BuildFilterContext]) -> Build
     armour_tags = _dedup_preserve_order([t for c in valid_ctxs for t in c.preferred_armour_tags])
     resists = _dedup_preserve_order([r for c in valid_ctxs for r in c.uncapped_resists])
     equipped = _dedup_preserve_order([b for c in valid_ctxs for b in c.equipped_bases])
+    target_bases = _dedup_preserve_order([b for c in valid_ctxs for b in c.target_bases])
+    target_uniques = _dedup_preserve_order([u for c in valid_ctxs for u in c.target_uniques])
+    target_crafting = _dedup_preserve_order(
+        [item for c in valid_ctxs for item in c.target_crafting_items]
+    )
+    stat_gaps = _dedup_preserve_order([g for c in valid_ctxs for g in c.stat_gaps])
+    budget_tier = next((c.budget_tier for c in reversed(valid_ctxs) if c.budget_tier), None)
+    ilvls = [c.min_ilvl for c in valid_ctxs if c.min_ilvl is not None]
+    min_ilvl = min(ilvls) if ilvls else None
 
     members: list[str] = []
     for c in valid_ctxs:
@@ -130,6 +139,12 @@ def merge_build_filter_contexts(contexts: Sequence[BuildFilterContext]) -> Build
         uncapped_resists=resists,
         equipped_bases=equipped,
         party_members=members,
+        target_bases=target_bases,
+        target_uniques=target_uniques,
+        target_crafting_items=target_crafting,
+        stat_gaps=stat_gaps,
+        budget_tier=budget_tier,
+        min_ilvl=min_ilvl,
     )
 
 

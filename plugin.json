@@ -3,7 +3,7 @@
   "displayName": "poe2brain",
   "version": "0.10.2",
   "license": "GPL-3.0-only",
-  "description": "Lean 14-tool Path of Exile 2 companion Tool & MCP pack paired with Path-of-Agents/pob4agents: validated loot filter studio, poe.ninja meta & builds, live market economy, arbitrage, farming strategies, synced PoE2 gamedata, and mechanic combo discovery.",
+  "description": "Lean 15-tool Path of Exile 2 companion Tool & MCP pack paired with Path-of-Agents/pob4agents: build-aware loot filter studio, poe.ninja meta & builds, live market economy, upgrade & craft EV ranking, arbitrage, farming strategies, synced PoE2 gamedata, and mechanic combo discovery.",
   "keywords": [
     "path-of-exile-2",
     "poe2",

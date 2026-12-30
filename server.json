@@ -29,7 +29,7 @@
       "environmentVariables": [
         {
           "name": "POE2BRAIN_MCP_PROFILE",
-          "description": "Optional MCP profile ('core' or 'full'; both expose all 14 companion tools)",
+          "description": "Optional MCP profile ('core' or 'full'; both expose all 15 companion tools)",
           "isRequired": false,
           "isSecret": false
         }

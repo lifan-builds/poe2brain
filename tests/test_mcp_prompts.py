@@ -14,6 +14,7 @@ _ARGUMENTS = {
     "loot_filter": {"strictness": "strict", "theme": "forbidden_abyss"},
     "market_arbitrage": {"budget": "20 div", "gold": "50000"},
     "combo_discovery": {"query": "Spark"},
+    "dual_stack_upgrade": {"goal": "endgame DPS", "budget": "10 div"},
 }
 _TOOLS = {
     "league_starter": {"poe2_meta_ladder", "poe2_ninja_search", "poe2_search_knowledge"},
@@ -24,6 +25,13 @@ _TOOLS = {
         "poe2_farming_strategy",
     },
     "combo_discovery": {"poe2_discover_combos", "poe2_search_knowledge"},
+    "dual_stack_upgrade": {
+        "poe2_meta_ladder",
+        "poe2_ninja_search",
+        "poe2_evaluate_upgrades",
+        "poe2_filter_generate",
+        "poe2_filter_validate",
+    },
 }
 
 
