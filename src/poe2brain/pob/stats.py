@@ -7,7 +7,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from poe2brain.models.builds import BuildStats
-from poe2brain.pob.slim import _has_passive_name, compute_empty_slots_summary
+from poe2brain.pob.slim import (
+    _has_passive_name,
+    campaign_settings,
+    compute_empty_slots_summary,
+)
 
 
 def _active_skill_names(
@@ -437,6 +441,9 @@ def _to_build_stats(
         "import_warnings": import_warnings,
         "empty_slots_summary": empty_slots_summary,
     }
+    payload["campaign"], campaign_warning = campaign_settings(config, int(payload["level"]))
+    if campaign_warning:
+        import_warnings.append(campaign_warning)
     return BuildStats.model_validate(payload)
 
 

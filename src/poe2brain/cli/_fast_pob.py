@@ -115,7 +115,11 @@ def _fast_opt_int(stats_dict: Mapping[str, Any], *keys: str) -> int | None:
 
 def _summary_to_build_stats_dict(summary: Mapping[str, Any], slot: str) -> dict[str, Any]:
     """Pure-stdlib exact parity port of `pob.stats._to_build_stats(...).model_dump(mode='json')`."""
-    from poe2brain.pob.slim import _has_passive_name, compute_empty_slots_summary
+    from poe2brain.pob.slim import (
+        _has_passive_name,
+        campaign_settings,
+        compute_empty_slots_summary,
+    )
 
     stats_dict: Mapping[str, Any] = summary.get("stats") or {}
     character: Mapping[str, Any] | None = summary.get("character")
@@ -367,12 +371,16 @@ def _summary_to_build_stats_dict(summary: Mapping[str, Any], slot: str) -> dict[
         and group.get("index") is not None
     }
 
+    level = int(character.get("level", 1)) if isinstance(character, dict) else 1
+    campaign, campaign_warning = campaign_settings(config, level)
+    if campaign_warning:
+        import_warnings.append(campaign_warning)
     return {
         "class_name": character.get("className") if isinstance(character, dict) else None,
         "ascendancy_name": (
             character.get("ascendancyName") if isinstance(character, dict) else None
         ),
-        "level": int(character.get("level", 1)) if isinstance(character, dict) else 1,
+        "level": level,
         "main_skill": resolved_main_skill,
         "source_skill_group": source_skill_group,
         "source_main_skill": source_skill,
@@ -476,6 +484,7 @@ def _summary_to_build_stats_dict(summary: Mapping[str, Any], slot: str) -> dict[
         "unresolved_equipment_slots": unresolved_eq,
         "import_warnings": import_warnings,
         "empty_slots_summary": empty_slots_summary,
+        "campaign": campaign,
         "slot": slot,
     }
 

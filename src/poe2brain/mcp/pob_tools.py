@@ -872,12 +872,28 @@ def execute_pob_import_local(
     if name_or_path or builds_dir or reload is None:
         target_xml = resolve_local_pob2_build(name_or_path, builds_dir=dir_path)
     target_xml = sync_local_save(svc, slot, target_xml, reload)
-    return {
+    result: dict[str, Any] = {
         "slot": slot,
         "source_path": str(target_xml),
         "build_name": target_xml.stem,
         "stats": svc.get_stats(slot=slot).model_dump(mode="json"),
     }
+    result.update(_notes_for_build(target_xml.stem))
+    return result
+
+
+def _notes_for_build(build_name: str) -> dict[str, Any]:
+    """The player-notes character matching the build, when that module is installed. The import
+    is already done here, so a failing lookup is reported beside it and never replaces it."""
+    try:
+        from poe2brain.notes import character_for_build  # optional: player notes
+
+        character = character_for_build(build_name)
+    except Exception as exc:
+        if isinstance(exc, ModuleNotFoundError) and exc.name == "poe2brain.notes":
+            return {}
+        return {"notes_error": f"Player notes could not be read: {exc}"}
+    return {"notes_character": character} if character else {}
 
 
 def execute_pob_import_character(

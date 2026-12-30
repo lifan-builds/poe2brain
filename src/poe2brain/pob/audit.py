@@ -12,6 +12,7 @@ from poe2brain.knowledge.db import GamedataDB as GamedataDB
 from poe2brain.models.builds import (  # noqa: F401
     ActiveSkillTelemetry,
     BuildStats,
+    CampaignSettings,
     DefenseAvoidance,
     DefenseLayersBreakdown,
     DefenseMitigation,
@@ -100,6 +101,7 @@ from poe2brain.pob.audit_synergies import (  # noqa: F401
 from poe2brain.pob.bridge import Pob2BridgeError
 from poe2brain.pob.hc_audit import _evaluate_hc_rip_risks, _find_pragmatism, _to_zh_locale
 from poe2brain.pob.poe2db_export import unverified_item_resistances
+from poe2brain.pob.slim import campaign_settings
 from poe2brain.pob.stats import _elemental_resistances, _to_build_stats
 from poe2brain.pob.stats import _spirit_reading as _spirit_reading
 
@@ -315,6 +317,18 @@ def audit_build(
     unplaced_chakra = [str(x) for x in (skills_info.get("unplacedChakraRunes") or [])]
     empty_chakra = int(skills_info.get("emptyChakraSlots") or 0)
     warnings: list[str] = []
+    campaign, campaign_warning = campaign_settings(res.get("config"), raw_stats.level)
+    if campaign:
+        raw_stats.campaign = sust_stats.campaign = CampaignSettings.model_validate(campaign)
+    if campaign_warning:
+        warnings.append(
+            _loc(
+                campaign_warning,
+                f"campaign_resistance_penalty: PoB2 对该 {raw_stats.level} 级角色使用终局抗性惩罚"
+                "（-60%）。若角色仍在剧情中，面板抗性会低于游戏内实际值：请在 PoB2 配置中选择与"
+                "游戏内角色面板一致的惩罚，并只勾选已完成的任务奖励。",
+            )
+        )
     for raw_warn in sust_stats.import_warnings:
         if zh and ambiguous_grants and "appear on equipped item/passive grants" in raw_warn:
             warnings.append(

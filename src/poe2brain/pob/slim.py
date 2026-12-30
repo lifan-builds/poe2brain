@@ -11,6 +11,7 @@ __all__ = [
     "CORE_EQUIPMENT_SLOTS",
     "DEFAULT_LARGE_PAYLOAD_THRESHOLD_BYTES",
     "EmptySlotsInfo",
+    "campaign_settings",
     "compute_empty_slots_summary",
     "format_build_stats_compact",
     "large_payload_stderr_hint",
@@ -1147,3 +1148,70 @@ def large_payload_stderr_hint(
         f"[poe2-hint] JSON output is {kb:.1f} KB — "
         "narrow with --fields, --compact, --json-out <file>, or pass --full to silence."
     )
+
+
+# PoB2 ConfigOptions.lua "Elemental Resistance penalty" (default: Endgame).
+_RESISTANCE_PENALTY_LABELS = {
+    0: "Act 1 (0%)",
+    -10: "Act 2 (-10%)",
+    -20: "Act 3 (-20%)",
+    -30: "Act 4 (-30%)",
+    -40: "Act 5 (-40%)",
+    -50: "Act 6 (-50%)",
+    -60: "Endgame (-60%)",
+}
+_ENDGAME_RESISTANCE_PENALTY = -60
+# PoB2 kept the old Interlude names of two rewards that are in Act 5 since 1.0.
+_ACT_5_REWARDS = {
+    "Khari Crossing": "Act 5 The Cisterns: Mysterious Vial",
+    "Kriar Village": "Act 5 Blighted Crypt: Source of the Blight",
+}
+# Matches CAMPAIGN_DONE_LEVEL in pob/lua/modules/helpers.lua: from here on the campaign is done.
+_CAMPAIGN_DONE_LEVEL = 65
+
+
+def campaign_settings(
+    config: Mapping[str, Any] | None, level: int
+) -> tuple[dict[str, Any] | None, str | None]:
+    """The act penalty and quest rewards PoB2 uses below level 65, as `CampaignSettings` fields,
+    and a warning when the penalty is still Endgame."""
+    if level >= _CAMPAIGN_DONE_LEVEL or not isinstance(config, Mapping):
+        return None, None
+    cfg_input = config.get("input") if isinstance(config.get("input"), Mapping) else {}
+    try:
+        penalty = int(float(cfg_input.get("resistancePenalty")))
+    except (TypeError, ValueError, OverflowError):
+        penalty = _ENDGAME_RESISTANCE_PENALTY
+    label = _RESISTANCE_PENALTY_LABELS.get(penalty, f"{penalty}%")
+    taken: list[str] = []
+    not_taken: list[str] = []
+    for quest in config.get("questRewards") or []:
+        if not isinstance(quest, Mapping):
+            continue
+        area = str(quest.get("area") or "")
+        if area == "Qimah":
+            continue  # Removed in 1.0 (same exclusion as pob/audit_campaign.py).
+        name = _ACT_5_REWARDS.get(area) or (
+            f"{quest.get('act') or ''} {area}: {quest.get('source') or ''}".strip(": ")
+        )
+        if quest.get("selected"):
+            taken.append(f"{name} ({' '.join(str(quest.get('reward') or '').split())})")
+        elif quest.get("kind") == "choice":
+            options = " / ".join(" ".join(str(o).split()) for o in quest.get("options") or [])
+            not_taken.append(f"{name} (one of: {options})" if options else name)
+        else:
+            not_taken.append(f"{name} ({' '.join(str(quest.get('reward') or '').split())})")
+    warning = None
+    if penalty == _ENDGAME_RESISTANCE_PENALTY:
+        warning = (
+            f"campaign_resistance_penalty: PoB2 uses the {label} resistance penalty for this "
+            f"level {level} character. If it is still in the campaign, its resistances read lower "
+            "than in game: pick the penalty in PoB2 Configuration that matches the in-game "
+            "character sheet and tick only the quest rewards it has finished."
+        )
+    return {
+        "resistance_penalty": penalty,
+        "resistance_penalty_label": label,
+        "quest_rewards_set": taken,
+        "quest_rewards_not_set": not_taken,
+    }, warning
