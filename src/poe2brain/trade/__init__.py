@@ -8,12 +8,6 @@ import importlib
 from typing import Any
 
 _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
-    "poe2brain.trade.advisor": (
-        "DumpTriageBucket",
-        "DumpTriageEntry",
-        "DumpTriageReport",
-        "TradeAdvisor",
-    ),
     "poe2brain.trade.arbitrage": (
         "ArbitrageMechanism",
         "ArbitrageOpportunity",
@@ -46,40 +40,6 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "LeagueStage",
         "recommend_farming_strategies",
     ),
-    "poe2brain.trade.item_parser": (
-        "extract_stack_size",
-        "extract_unrevealed_desecrated_sides",
-        "parse_clipboard_item",
-        "parsed_item_to_pob2_text",
-        "resolve_slot_or_category",
-        "resolve_trade_category",
-        "split_multi_item_clipboard_dump",
-        "strip_wiki_markup",
-        "trade2_fetch_to_pob2_text",
-    ),
-    "poe2brain.trade.link_builder": (
-        "TRADE_LINK_PRESETS",
-        "ResolvedStatFilter",
-        "TradeLinkPreset",
-        "TradeLinkResult",
-        "TradeLinkSampleListing",
-        "TradePresetSummary",
-        "TradeStatSearchHit",
-        "build_exchange_trade_url",
-        "build_prefilled_trade_url",
-        "build_trade_link",
-        "list_trade_presets",
-        "open_trade_links",
-        "search_trade_stats",
-    ),
-    "poe2brain.trade.stat_matcher": (
-        "MatchedStat",
-        "NaturalStatCandidate",
-        "build_item_trade_query",
-        "build_natural_trade_query",
-        "match_mod_line",
-        "resolve_natural_stat",
-    ),
     "poe2brain.trade.trade2_client": (
         "DetailedPriceCheckResult",
         "ExchangeOffer",
@@ -89,18 +49,6 @@ _MODULE_EXPORTS: dict[str, tuple[str, ...]] = {
         "build_trade_url",
         "deduplicate_listings_by_account",
         "summarize_price_check",
-    ),
-    "poe2brain.trade.value_picks": (
-        "CuratedMarketSummary",
-        "CuratedPickRole",
-        "CuratedShoppingListReport",
-        "CuratedValuePick",
-        "CuratedValuePicksReport",
-        "ShoppingListSlotResult",
-        "curate_from_live_upgrade_report",
-        "curate_shopping_list",
-        "curate_value_picks",
-        "search_and_curate_picks",
     ),
 }
 

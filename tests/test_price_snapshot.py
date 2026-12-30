@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from poe2brain.crafting.planner import PriceBook
 from poe2brain.trade.price_snapshot import (
     INTERNATIONAL_PROXY,
     PRICE_SNAPSHOT_ENV,
@@ -85,16 +84,3 @@ def test_cn_realm_gets_international_prices_labelled_as_proxy(
     assert snap is not None
     assert snap.region == INTERNATIONAL_PROXY
     assert snap.source.startswith("pinned_snapshot:")
-
-
-def test_pricebook_leaves_unknown_items_unpriced(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from poe2brain.crafting.pool_catalog import PoolCatalog
-
-    monkeypatch.delenv(PRICE_SNAPSHOT_ENV, raising=False)
-    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
-    book = PriceBook.build({"Exalted Orb": 1.0})
-    vertebrae = PoolCatalog().resolve_lever("preserved_vertebrae", allow_legacy=True)
-    assert book.price_of(vertebrae) is None
-    assert book.snapshot is None and book.fallback_note() is None

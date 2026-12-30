@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Zero-JSON MCP setup, domestic mirror helpers, environment doctor, update & uninstall."""
+"""Zero-JSON MCP setup, skill installer, and environment doctor."""
 
 from __future__ import annotations
 
@@ -14,72 +14,14 @@ from poe2brain.setup.mcp_clients import (
     resolve_uv_executable,
     setup_mcp_clients,
 )
-from poe2brain.setup.uninstall import run_uninstall
-from poe2brain.setup.updater import (
-    AUTO_UPDATE_LOCK_FILENAME,
-    AUTO_UPDATE_LOCK_STALE_SECONDS,
-    AUTO_UPDATE_RETRY_COOLDOWN_SECONDS,
-    CN_GITHUB_MIRRORS,
-    CN_PYPI_FALLBACK_URL,
-    CN_PYPI_INDEX_URL,
-    CN_PYTHON_INSTALL_MIRROR,
-    MCP_RELOAD_HINT,
-    UPDATE_CHECK_TTL_SECONDS,
-    UPDATE_FAILURE_BACKOFF_SECONDS,
-    UPDATE_NOTIFY_SNOOZE_SECONDS,
-    clear_update_check_cache,
-    detect_install_kind,
-    detect_package_manager,
-    format_upgrade_command,
-    get_auto_update_lock_path,
-    get_update_status,
-    is_auto_updatable_install_kind,
-    is_auto_update_disabled,
-    is_update_check_disabled,
-    mark_update_notified,
-    maybe_sync_installed_setup_on_version_change,
-    maybe_trigger_auto_update,
-    parse_version_tuple,
-    resolve_uvx_executable,
-    run_background_auto_update,
-    run_update,
-)
 
 __all__ = [
-    "AUTO_UPDATE_LOCK_FILENAME",
-    "AUTO_UPDATE_LOCK_STALE_SECONDS",
-    "AUTO_UPDATE_RETRY_COOLDOWN_SECONDS",
-    "CN_GITHUB_MIRRORS",
-    "CN_PYPI_FALLBACK_URL",
-    "CN_PYPI_INDEX_URL",
-    "CN_PYTHON_INSTALL_MIRROR",
     "CORE_MCP_TOOL_NAMES",
-    "MCP_RELOAD_HINT",
     "SUPPORTED_MCP_CLIENTS",
     "SUPPORTED_MCP_PROFILES",
-    "UPDATE_CHECK_TTL_SECONDS",
-    "UPDATE_FAILURE_BACKOFF_SECONDS",
-    "UPDATE_NOTIFY_SNOOZE_SECONDS",
     "build_mcp_server_entry",
-    "clear_update_check_cache",
-    "detect_install_kind",
     "detect_installed_clients",
-    "detect_package_manager",
-    "format_upgrade_command",
-    "get_auto_update_lock_path",
-    "get_update_status",
-    "is_auto_updatable_install_kind",
-    "is_auto_update_disabled",
-    "is_update_check_disabled",
-    "mark_update_notified",
-    "maybe_sync_installed_setup_on_version_change",
-    "maybe_trigger_auto_update",
-    "parse_version_tuple",
     "resolve_uv_executable",
-    "resolve_uvx_executable",
-    "run_background_auto_update",
     "run_doctor",
-    "run_uninstall",
-    "run_update",
     "setup_mcp_clients",
 ]

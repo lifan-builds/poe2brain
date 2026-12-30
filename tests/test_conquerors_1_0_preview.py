@@ -11,7 +11,6 @@ import sys
 import pytest
 
 from poe2brain.config import BUNDLED_DATA_DIR, REPO_ROOT, get_gamedata_db_path
-from poe2brain.crafting.pool_catalog import PoolCatalog
 from poe2brain.filters.grammar import get_filter_gamedata_index
 from poe2brain.knowledge.meta import MetaService
 from poe2brain.knowledge.patch_deltas import lookup_1_0_delta
@@ -271,40 +270,24 @@ def test_sqlite_meta_and_conquerors_inspectors(ks: KnowledgeService) -> None:
 def test_conquerors_crafting_levers_mechanics_granted_and_filter_index(
     ks: KnowledgeService,
 ) -> None:
-    catalog = PoolCatalog(get_gamedata_db_path())
+    con = sqlite3.connect(f"file:{get_gamedata_db_path()}?mode=ro", uri=True)
     try:
-        scarlet = catalog.resolve_lever("Scarlet Hide")
-        assert scarlet.category == "forgemark"
-        assert scarlet.max_item_level == 64
-        assert "Belt" in scarlet.target_classes and "Body Armour" in scarlet.target_classes
-
-        crimson = catalog.resolve_lever("Crimson Iron")
-        assert crimson.category == "forgemark"
-        assert crimson.max_item_level == 64
-        assert crimson.target_classes == ("Weapon", "Quiver")
-
-        vermilion = catalog.resolve_lever("Vermilion Gold")
-        assert vermilion.category == "forgemark"
-        assert vermilion.max_item_level == 64
-        assert vermilion.target_classes == ("Amulet", "Ring")
-
-        komaki = catalog.resolve_lever("Bloodvial of Komaki")
-        assert komaki.category == "bloodmark"
-        assert komaki.min_mod_level_floor == 65
-        assert komaki.omen_side_constraint is not None
-        assert komaki.omen_side_constraint.value == "suffix"
-        assert komaki.target_classes == ("Weapon",)
-
-        eldra = catalog.resolve_lever("Bloodvial of Eldra")
-        assert eldra.category == "bloodmark"
-        assert eldra.min_mod_level_floor == 65
-
-        rithva = catalog.resolve_lever("Bloodvial of Rithva")
-        assert rithva.category == "bloodmark"
-        assert rithva.min_mod_level_floor == 65
-        assert rithva.target_classes == ("Amulet", "Ring")
+        rows = {
+            name: (cat, floor)
+            for name, cat, floor in con.execute(
+                "SELECT name, category, min_mod_level_floor FROM crafting_levers "
+                "WHERE name IN ('Scarlet Hide', 'Crimson Iron', 'Vermilion Gold', "
+                "'Bloodvial of Komaki', 'Bloodvial of Eldra', 'Bloodvial of Rithva')"
+            )
+        }
     finally:
-        catalog.close()
+        con.close()
+    assert rows["Scarlet Hide"][0] == "forgemark"
+    assert rows["Crimson Iron"][0] == "forgemark"
+    assert rows["Vermilion Gold"][0] == "forgemark"
+    assert rows["Bloodvial of Komaki"] == ("bloodmark", 65)
+    assert rows["Bloodvial of Eldra"] == ("bloodmark", 65)
+    assert rows["Bloodvial of Rithva"] == ("bloodmark", 65)
 
     # Search in English and Chinese + mechanics explanation
     fm_hits = ks.search("Scarlet Hide", limit=5)

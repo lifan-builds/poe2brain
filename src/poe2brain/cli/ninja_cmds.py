@@ -11,8 +11,6 @@ from poe2brain.cli.common import (
     BuildLangOpt,
     FullOpt,
     JsonOpt,
-    _render_audited_spirit,
-    _render_build_stats,
     _run_cli,
     console,
 )
@@ -298,15 +296,6 @@ def ninja_character_cmd(
             help="Binary-search available weekly time-machine snapshots for this character.",
         ),
     ] = False,
-    load_pob: Annotated[
-        bool,
-        typer.Option("--load-pob", help="Load imported character into persistent PoB2 --slot."),
-    ] = False,
-    slot: Annotated[str, typer.Option("--slot", help="Target PoB2 build slot name.")] = "main",
-    audit: Annotated[
-        bool,
-        typer.Option("--audit", help="Run headless PoB2 dewatering audit on the character."),
-    ] = False,
     refresh: Annotated[
         bool, typer.Option("--refresh", "--no-cache", help="Bypass character PoB cache.")
     ] = False,
@@ -314,7 +303,7 @@ def ninja_character_cmd(
     json_output: JsonOpt = False,
     lang: BuildLangOpt = None,
 ) -> None:
-    """Import a live poe.ninja character, probe time-machine timeline, or load/audit in PoB2."""
+    """Import a live poe.ninja character or probe its time-machine timeline."""
 
     def _compute() -> dict[str, Any]:
         from poe2brain.mcp import ninja_tools
@@ -326,9 +315,6 @@ def ninja_character_cmd(
                 league=league,
                 timemachine=timemachine,
                 probe_timeline=probe_timeline,
-                load_into_pob=load_pob,
-                slot=slot,
-                audit=audit,
                 force_refresh=refresh,
                 full=full or not json_output,
             )
@@ -359,33 +345,24 @@ def ninja_character_cmd(
             if data.get("character")
             else data["requested_source"]
         )
-        from poe2brain.i18n.resolver import _normalize_locale, is_zh_language
+        from poe2brain.i18n.resolver import is_zh_language
 
         eff_lang = lang if lang is not None else get_preferred_language()
         if is_zh_language(eff_lang):
-            from poe2brain.knowledge.zh_aliases import format_audit_zh
-
             typer.echo(ident)
-            if data.get("pob_stats"):
-                _render_build_stats({**data["pob_stats"], "slot": slot}, lang=eff_lang)
-            else:
-                cls = " / ".join(filter(None, (data["class_name"], data["ascendancy_name"])))
-                typer.echo(f"{data['level']} 级 {cls}，存档技能 {data['main_skill'] or '未知'}")
-                for key, label in (
-                    ("active_skills", "主动技能"),
-                    ("keystones", "核心天赋"),
-                    ("ascendancy_notables", "升华天赋"),
-                ):
-                    if data[key]:
-                        typer.echo(f"{label}　" + "、".join(data[key]))
+            cls = " / ".join(filter(None, (data["class_name"], data["ascendancy_name"])))
+            typer.echo(f"{data['level']} 级 {cls}，存档技能 {data['main_skill'] or '未知'}")
+            for key, label in (
+                ("active_skills", "主动技能"),
+                ("keystones", "核心天赋"),
+                ("ascendancy_notables", "升华天赋"),
+            ):
+                if data[key]:
+                    typer.echo(f"{label}　" + "、".join(data[key]))
             if data.get("class_notables"):
                 typer.echo("职业天赋　" + "、".join(data["class_notables"]))
             if data.get("unique_items"):
                 typer.echo("传奇装备　" + "、".join(data["unique_items"]))
-            if data.get("dewatered_audit"):
-                typer.echo(
-                    format_audit_zh(data["dewatered_audit"], locale=_normalize_locale(eff_lang))
-                )
             return
         console.print(
             f"[bold cyan]{ident}[/bold cyan] — Lv{data['level']} {cls_lbl} "
@@ -395,19 +372,6 @@ def ninja_character_cmd(
             console.print(f"  Uniques  : {', '.join(data['unique_items'][:8])}")
         if data.get("keystones"):
             console.print(f"  Keystones: {', '.join(data['keystones'][:8])}")
-        if data.get("pob_stats"):
-            _render_build_stats(
-                {**data["pob_stats"], "slot": data.get("pob_slot") or slot},
-                "Headless PoB2 Stats",
-                lang,
-            )
-        if data.get("dewatered_audit"):
-            aud = data["dewatered_audit"]
-            _render_audited_spirit(aud)
-            console.print(
-                f"  Audit    : DPS inflation +{aud['dps_inflation_pct']:.1f}% | "
-                f"EHP inflation +{aud['ehp_inflation_pct']:.1f}%"
-            )
 
     _run_cli(json_output, _compute, _render, lang=lang, full_output=full)
 
@@ -494,7 +458,6 @@ def ninja_heatmap_cmd(
     def _compute() -> dict[str, Any]:
         from poe2brain.config import get_build_store_path
         from poe2brain.ninja.heatmap import (
-            audit_heatmap_traps,
             build_passive_heatmap,
             build_skill_population,
             load_pob2_xml_corpus,
@@ -502,8 +465,10 @@ def ninja_heatmap_cmd(
         )
         from poe2brain.ninja.store import BuildStore
 
-        if verify_pob and compare is None:
-            raise ValueError("--verify-pob requires --compare <my_build.xml>.")
+        if verify_pob:
+            raise ValueError(
+                "--verify-pob requires headless PoB2 Lua simulation; use Path-of-Agents/pob4agents."
+            )
 
         store = None if xml_dir is not None else BuildStore(get_build_store_path())
         diagnostics: list[Any] = []
@@ -532,17 +497,7 @@ def ninja_heatmap_cmd(
             max_bloat_pct=max_bloat_pct,
             exclude_removed_1_0=not include_removed_1_0,
         )
-        from poe2brain.mcp.common import get_build_service
-
         trap_report = None
-        if verify_pob and compare is not None and passive_report.sample_size > 0:
-            trap_report = audit_heatmap_traps(
-                compare,
-                passive_report,
-                skill_population=skill_report,
-                max_passives=verify_limit,
-                service=get_build_service(),
-            )
         payload: dict[str, Any] = {
             "sample_size": passive_report.sample_size,
             "source": str(xml_dir) if xml_dir is not None else "build_store",

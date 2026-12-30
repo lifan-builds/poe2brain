@@ -12,6 +12,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+EXPECTED_MCP_TOOLS = {
+    "poe2_filter_presets",
+    "poe2_filter_generate",
+    "poe2_filter_restyle",
+    "poe2_filter_validate",
+    "poe2_ninja_snapshots",
+    "poe2_ninja_search",
+    "poe2_ninja_character",
+    "poe2_market_economy",
+    "poe2_scan_arbitrage",
+    "poe2_farming_strategy",
+    "poe2_search_knowledge",
+    "poe2_meta_ladder",
+    "poe2_discover_combos",
+    "poe2_status",
+}
+
 
 async def _mcp_exchange(
     cmd: list[str],
@@ -65,9 +82,6 @@ def main() -> None:
             USERPROFILE=scratch,
             APPDATA=scratch,
             POE2BRAIN_CACHE_DIR=scratch,
-            POE2BRAIN_POB2_DIR=str(Path(scratch) / "pob2"),
-            POE2BRAIN_NO_UPDATE_CHECK="1",
-            POE2BRAIN_NO_AUTO_UPDATE="1",
         )
         env.pop("PYTHONPATH", None)
 
@@ -83,10 +97,11 @@ def main() -> None:
         status = run("poe2", "version")
         assert status["version"] == version and status["gamedata_db_ready"]
         assert status["license"] == "GPL-3.0-only" and status["patch"] != "unknown"
+        assert status["tool_count"] == 14
         assert Path(status["bundled_data_dir"]).name == "_data"
         doctor = run("poe2brain", "doctor")
         assert doctor["patch"] == status["patch"]
-        assert [issue["code"] for issue in doctor["issues"]] == ["pob2_missing"], doctor
+        assert doctor["ok"], doctor
         assert run("poe2brain", "wiki", "search", "spirit")
         setup = run("poe2brain", "setup-mcp", "--client", "opencode", "--dry-run")
         entry = setup["entry"]
@@ -96,14 +111,14 @@ def main() -> None:
             (
                 ["poe2brain-mcp"],
                 "core",
-                {"name": "poe2_module", "arguments": {"action": "list"}},
-                "modules",
+                {"name": "poe2_status", "arguments": {}},
+                "gamedata_db_ready",
             ),
             (
                 ["poe2", "mcp"],
                 "full",
-                {"name": "poe2_regex", "arguments": {"preset": "t15_safe_xp"}},
-                "regex",
+                {"name": "poe2_filter_presets", "arguments": {}},
+                "visual_themes",
             ),
         ):
             call_req = json.dumps(
@@ -131,11 +146,11 @@ def main() -> None:
             )
             assert hello["result"]["serverInfo"]["version"] == version
             names = {tool["name"] for tool in listing["result"]["tools"]}
-            assert "poe2_status" in names and ("poe2_module" in names) == (profile == "core")
+            assert names == EXPECTED_MCP_TOOLS, names
             assert not called["result"].get("isError"), called
             payload = json.loads(called["result"]["content"][0]["text"])
             assert expected_key in payload, payload
-        print(f"Isolated wheel {version} ready for patch {doctor['patch']}")
+        print(f"Isolated wheel {version} ready for patch {doctor['patch']} (14 companion tools)")
 
 
 if __name__ == "__main__":

@@ -148,16 +148,15 @@ def engine_hypotheses(snapshot: dict) -> list[dict]:
 
 def run_all(out_dir: Path, db_path: Path = DEFAULT_DB) -> dict:
     from poe2brain.discovery.generators.engine import ENGINE_NAME, GENERATORS
-    from poe2brain.knowledge.sleeper_scanner import scan_mechanical_sleepers
 
     out_dir = Path(out_dir)
     build_benchmark(out_dir, db_path)
-    report = scan_mechanical_sleepers(db_path=db_path, limit=20).model_dump(mode="json")
+    report: dict = {"top_combos": [], "top_skills": [], "top_uniques": []}
     runs = {
         "baseline": {
-            "name": "poe2brain.sleeper_scanner (projected)",
+            "name": "empty_baseline",
             "git_rev": "HEAD",
-            "detector_set": ["sleeper_scanner", "audit_synergies.detect_unmodeled_combo_factors"],
+            "detector_set": [],
         },
         "engine": {
             "name": ENGINE_NAME,

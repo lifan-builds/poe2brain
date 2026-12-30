@@ -934,7 +934,7 @@ class NeverSinkAdapter:
 
     def fetch_neversink_text(self, strictness: StrictnessTier = StrictnessTier.SEMI_STRICT) -> str:
         from poe2brain.config import GameRealm, get_game_realm, get_market_snapshot_manifest_url
-        from poe2brain.pob.bootstrap import _candidate_github_urls
+        from poe2brain.http import candidate_github_urls as _candidate_github_urls
 
         fname = STRICTNESS_TO_NEVERSINK_FILE[strictness]
         url = f"{NEVERSINK_RAW_BASE_URL}/{quote(fname)}"
@@ -990,7 +990,6 @@ class NeverSinkAdapter:
         self, context: BuildFilterContext, league: str, gear_overrides: GearOverrides
     ) -> dict[str, dict]:
         """Limit the export to three public Trade2 searches, sharing one rate limiter."""
-        from poe2brain.trade.link_builder import build_trade_link
         from poe2brain.trade.trade2_client import Trade2Client
 
         weapons, armours = _query_top_bases_for_context(
@@ -999,21 +998,30 @@ class NeverSinkAdapter:
             hidden_classes=gear_overrides.hidden_classes,
             covered_bases=gear_overrides.covered_bases(80, normal_only=True),
         )
-        samples = {}
+        samples: dict[str, dict] = {}
         with Trade2Client(economy=self.generator.economy_service) as client:
             for base in dict.fromkeys(weapons[:2] + armours[:1]):
-                quote = build_trade_link(
-                    base_type=base,
-                    min_ilvl=80,
-                    rarity="normal",
-                    corrupted=False,
-                    league=league,
-                    fetch_sample=10,
-                    trade2_client=client,
-                )
-                samples[base] = quote.model_dump(
-                    include={"distribution", "total_matches", "trade_url", "warnings"}
-                )
+                query = {
+                    "type": base,
+                    "filters": {
+                        "type_filters": {"filters": {"rarity": {"option": "normal"}}},
+                        "misc_filters": {
+                            "filters": {
+                                "ilvl": {"min": 80},
+                                "corrupted": {"option": "false"},
+                            }
+                        },
+                    },
+                }
+                res = client.search_and_fetch(query, league=league, limit=10, securable_only=True)
+                samples[base] = {
+                    "distribution": res.distribution.model_dump(mode="json")
+                    if res.distribution
+                    else None,
+                    "total_matches": res.total_matches,
+                    "trade_url": res.trade_url,
+                    "warnings": list(res.warnings),
+                }
         return samples
 
     def heal_parsed_filter(self, parsed: ParsedFilter) -> list[str]:

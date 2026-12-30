@@ -1,57 +1,58 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""Protocol contracts for the default directory and the legacy flat catalog."""
+"""Protocol contracts for the lean 14-tool companion MCP server."""
+
+from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
+from pathlib import Path
 
 import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from poe2brain.config import REPO_ROOT
-from poe2brain.mcp import common
-from poe2brain.mcp.catalog import MODULE_TOOLS
+from poe2brain.mcp import (
+    _MCP_TOOL_REGISTRY,
+    common,
+    core_tools,
+    filter_tools,
+    knowledge_tools,
+    trade_tools,
+)
 from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES
 
+EXPECTED_14_TOOLS = (
+    "poe2_filter_presets",
+    "poe2_filter_generate",
+    "poe2_filter_restyle",
+    "poe2_filter_validate",
+    "poe2_ninja_snapshots",
+    "poe2_ninja_search",
+    "poe2_ninja_character",
+    "poe2_market_economy",
+    "poe2_scan_arbitrage",
+    "poe2_farming_strategy",
+    "poe2_search_knowledge",
+    "poe2_meta_ladder",
+    "poe2_discover_combos",
+    "poe2_status",
+)
 
-def test_startup_and_directory_are_lazy(tmp_path):
-    probe = """
-import asyncio, sys
-from poe2brain.mcp import get_mcp_server
-from poe2brain.mcp.catalog import MODULE_TOOLS
 
-server = get_mcp_server("core")
-asyncio.run(server.list_tools())
-asyncio.run(server.call_tool("poe2_module", {"action": "list"}))
-domains = {f"poe2brain.mcp.{name}_tools" for name in MODULE_TOOLS}
-heavy = {"poe2brain.knowledge.db", "poe2brain.crafting", "poe2brain.filters", "poe2brain.ninja",
-         "poe2brain.trade", "poe2brain.pob.service", "poe2brain.pob.bridge"}
-assert not (domains | heavy) & sys.modules.keys()
-asyncio.run(server.call_tool("poe2_module", {"action": "describe", "module": "ninja"}))
-assert domains & sys.modules.keys() == {"poe2brain.mcp.ninja_tools"}
-asyncio.run(server.call_tool("poe2_module", {
-    "action": "call", "module": "knowledge", "tool": "poe2_init", "args": {"realm": "cn"}
-}))
-assert domains & sys.modules.keys() == {
-    "poe2brain.mcp.ninja_tools", "poe2brain.mcp.knowledge_tools"
-}
-"""
-    subprocess.run(
-        [sys.executable, "-c", probe],
-        env={**os.environ, "POE2BRAIN_CACHE_DIR": str(tmp_path)},
-        check=True,
-    )
+def test_exact_14_tool_contract() -> None:
+    registry_names = tuple(fn.__name__ for fn in _MCP_TOOL_REGISTRY)
+    assert registry_names == EXPECTED_14_TOOLS
+    assert CORE_MCP_TOOL_NAMES == frozenset(EXPECTED_14_TOOLS)
 
 
 @pytest.mark.parametrize(
-    ("env", "flags", "count"),
-    [("", [], 6), ("full", [], 64), ("full", ["--profile", "core"], 6)],
+    ("env", "flags"),
+    [("", []), ("full", []), ("core", ["--profile", "core"])],
 )
-async def test_stdio_profile_precedence(tmp_path, env, flags, count):
+async def test_stdio_profile_exposes_exact_14_tools(
+    tmp_path: Path, env: str, flags: list[str]
+) -> None:
     params = StdioServerParameters(
         command="poe2brain-mcp",
         args=flags,
@@ -65,97 +66,46 @@ async def test_stdio_profile_precedence(tmp_path, env, flags, count):
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         await client.initialize()
         listing = await client.list_tools()
-        names = {t.name for t in listing.tools}
-        assert len(names) == count
-        if count == 6:
-            assert names == CORE_MCP_TOOL_NAMES
-            envelope = {"jsonrpc": "2.0", "id": 2, "result": listing.model_dump(exclude_none=True)}
-            wire = json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode()
-            assert len(wire) <= 7_000
-            result = await client.call_tool(
-                "poe2_module",
-                {
-                    "action": "call",
-                    "module": "knowledge",
-                    "tool": "poe2_regex",
-                    "args": {"preset": "t15_safe_xp"},
-                },
-            )
-            assert json.loads(result.content[0].text)["regex"]
-        else:
-            assert "poe2_module" not in names
+        names = tuple(t.name for t in listing.tools)
+        assert names == EXPECTED_14_TOOLS
+
+        status_res = await client.call_tool("poe2_status", {})
+        assert not status_res.isError
+        status = json.loads(status_res.content[0].text)
+        assert status["tool_count"] == 14
+        assert status["companion_of"] == "Path-of-Agents/pob4agents"
+
+        presets_res = await client.call_tool("poe2_filter_presets", {})
+        assert not presets_res.isError
+        presets = json.loads(presets_res.content[0].text)
+        assert presets["visual_themes"]
+        assert presets["strictness_tiers"]
 
 
-async def test_every_module_matches_flat_schemas_and_invokes_exact_handler(monkeypatch, tmp_path):
-    # Run every original handler and validator. Stop before network, PoB or file operations.
-    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
-    monkeypatch.setattr(common, "_safe_tool_call", lambda fn, **kw: {"value": None})
-    events = []
-    monkeypatch.setattr(
-        "poe2brain.telemetry.record_tool_event", lambda **e: events.append(e["tool"])
-    )
-    full = {
-        t.name: t.model_dump(by_alias=True, exclude_none=True)
-        for t in await common.get_mcp_server("full").list_tools()
-    }
-    core = common.get_mcp_server("core")
-    skill = REPO_ROOT / ".agents/skills/poe2brain"
-    routing = (skill / "SKILL.md").read_text(encoding="utf-8")
-    async with create_connected_server_and_client_session(core) as client:
+async def test_key_companion_tools_direct_and_mcp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
 
-        async def dispatch(**request):
-            result = await client.call_tool("poe2_module", request)
-            assert not result.isError, result.content
-            assert result.structuredContent is None
-            (content,) = result.content
-            assert "\n" not in content.text
-            return json.loads(content.text)
+    status = core_tools.poe2_status()
+    assert status["tool_count"] == 14
 
-        directory = (await dispatch(action="list"))["modules"]
-        assert {m["name"] for m in directory} == MODULE_TOOLS.keys()
-        assert await dispatch(action="describe", module="craft") == await dispatch(
-            action="describe", module="crafting"
+    presets = filter_tools.poe2_filter_presets()
+    assert "visual_themes" in presets
+
+    combos = knowledge_tools.poe2_discover_combos(mode="structural", top_k=5)
+    assert combos["mode"] == "structural"
+    assert "detectors" in combos
+
+    econ = trade_tools.poe2_market_economy(mode="boss_ev")
+    assert isinstance(econ, dict)
+
+    server = common.get_mcp_server("full")
+    async with create_connected_server_and_client_session(server) as client:
+        res = await client.call_tool(
+            "poe2_search_knowledge",
+            {"query": "Deflection", "category": "keywords", "limit": 3},
         )
-        seen = set(CORE_MCP_TOOL_NAMES) - {"poe2_module"}
-        for entry in directory:
-            module = entry["name"]
-            assert len(entry["summary"].splitlines()) == 1
-            assert f"[{module}](references/{module}.md)" in routing
-            assert (skill / "references" / f"{module}.md").is_file()
-            assert not seen.intersection(entry["tools"])
-            seen.update(entry["tools"])
-            description = await dispatch(action="describe", module=module)
-            assert description["module"] == module
-            assert description["tools"] == [full[name] for name in entry["tools"]]
-            for name in entry["tools"]:
-                required = full[name]["inputSchema"].get("required", [])
-                samples = {"realm": "international", "expect": "up"}
-                args = {key: samples.get(key, "example") for key in required}
-                result = await dispatch(action="call", module=module, tool=name, args=args)
-                assert events.pop() == name
-                if name == "poe2_init":
-                    assert result["game_realm"] == "international"
-                else:
-                    assert result == {"value": None}
-        assert seen == full.keys()
-        assert not events
-
-
-async def test_bad_module_requests_return_protocol_errors():
-    call = {"action": "call", "module": "knowledge", "tool": "poe2_inspect_base"}
-    async with create_connected_server_and_client_session(common.get_mcp_server("core")) as client:
-        for request in [
-            {"action": "invalid"},
-            {"action": "describe"},
-            {"action": "describe", "module": "missing"},
-            {"action": "list", "module": "trade"},
-            {**call, "module": "pob"},
-            {**call, "tool": "missing"},
-            {**call, "tool": "poe2_module"},
-            call,
-            {**call, "args": ["Boots"]},
-            {**call, "args": {"name": "Boots", "ilvl": "bad"}},
-            {**call, "args": {"name": "Boots", "typo": 1}},
-        ]:
-            result = await client.call_tool("poe2_module", request)
-            assert result.isError and result.content[0].text, request
+        assert not res.isError
+        payload = json.loads(res.content[0].text)
+        assert payload["count"] >= 1

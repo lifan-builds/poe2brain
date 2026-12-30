@@ -16,21 +16,6 @@ SRC_DIR = REPO_ROOT / "src" / "poe2brain"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 
 _COLD_IMPORT_LEAF_FIRST = (
-    # Crafting (including _linalg, mdp_solver, hypergraph subpackage)
-    "poe2brain.crafting._linalg",
-    "poe2brain.crafting.pool_catalog",
-    "poe2brain.crafting.pool",
-    "poe2brain.crafting.mdp_solver",
-    "poe2brain.crafting.planner",
-    "poe2brain.crafting.hypergraph.models",
-    "poe2brain.crafting.hypergraph.transitions",
-    "poe2brain.crafting.hypergraph.graph_builder",
-    "poe2brain.crafting.hypergraph.policy_solver",
-    "poe2brain.crafting.hypergraph",
-    "poe2brain.crafting.profit_specs",
-    "poe2brain.crafting.profit_pricing",
-    "poe2brain.crafting.profit",
-    "poe2brain.crafting",
     "poe2brain.filters.sections",
     "poe2brain.filters.coop",
     "poe2brain.filters.theme_presets",
@@ -80,16 +65,7 @@ _COLD_IMPORT_LEAF_FIRST = (
     "poe2brain.discovery.generators.engine",
     "poe2brain.discovery.generators",
     "poe2brain.discovery",
-    # PoB
-    "poe2brain.pob.bridge",
-    "poe2brain.pob.spirit.models",
-    "poe2brain.pob.spirit.scoring",
-    "poe2brain.pob.spirit.knapsack",
-    "poe2brain.pob.spirit.optimizer",
-    "poe2brain.pob.fix_gaps.models",
-    "poe2brain.pob.fix_gaps.parsers",
-    "poe2brain.pob.fix_gaps.stages",
-    "poe2brain.pob.service",
+    # Market economy & arbitrage
     "poe2brain.trade.arbitrage_orderbook",
     "poe2brain.trade.arbitrage_recipes",
     "poe2brain.trade.arbitrage",
@@ -106,12 +82,7 @@ _COLD_IMPORT_LEAF_FIRST = (
 _COLD_IMPORT_REVERSE = (
     "poe2brain.cli",
     "poe2brain.mcp",
-    "poe2brain.pob.service",
-    "poe2brain.pob.fix_gaps.parsers",
-    "poe2brain.pob.spirit.knapsack",
     "poe2brain.knowledge.tablet",
-    "poe2brain.crafting.hypergraph",
-    "poe2brain.crafting.planner",
     "poe2brain.trade.economy",
     "poe2brain.trade.arbitrage",
     "poe2brain.ninja",
@@ -199,10 +170,8 @@ def test_cli_module_and_sync_script_entrypoints() -> None:
 
 
 def test_leaf_modules_have_no_back_imports() -> None:
-    """Unified AST acyclicity checks across crafting, knowledge, ninja, and trade leaves."""
-    # Pure zero-internal-import leaves
+    """Unified AST acyclicity checks across knowledge, ninja, and trade leaves."""
     for rel_path in (
-        "crafting/_linalg.py",
         "knowledge/meta_catalog.py",
         "knowledge/regex/presets.py",
     ):
@@ -210,45 +179,7 @@ def test_leaf_modules_have_no_back_imports() -> None:
         internal = sorted(m for m in imports if m.startswith("poe2brain") or m.startswith("."))
         assert internal == [], f"{rel_path} must be a leaf module, found: {internal}"
 
-    # Directed no-back-import constraints
     forbidden_edges: list[tuple[str, tuple[str, ...]]] = [
-        (
-            "crafting/pool_catalog.py",
-            (
-                "poe2brain.crafting.pool",
-                "poe2brain.crafting.profit",
-                "poe2brain.crafting.profit_specs",
-                "poe2brain.crafting.profit_pricing",
-                "poe2brain.crafting.planner",
-                "poe2brain.crafting.mdp_solver",
-                "poe2brain.crafting.hypergraph",
-            ),
-        ),
-        (
-            "crafting/profit_specs.py",
-            (
-                "poe2brain.crafting.profit",
-                "poe2brain.crafting.profit_pricing",
-                "poe2brain.crafting.pool",
-                "poe2brain.crafting.pool_catalog",
-                "poe2brain.crafting.planner",
-                "poe2brain.crafting.mdp_solver",
-            ),
-        ),
-        ("crafting/profit_pricing.py", ("poe2brain.crafting.profit",)),
-        (
-            "crafting/mdp_solver.py",
-            ("poe2brain.crafting.planner", "poe2brain.crafting.hypergraph"),
-        ),
-        (
-            "crafting/hypergraph/models.py",
-            (
-                "poe2brain.crafting.hypergraph.transitions",
-                "poe2brain.crafting.hypergraph.graph_builder",
-                "poe2brain.crafting.hypergraph.policy_solver",
-                "poe2brain.crafting.planner",
-            ),
-        ),
         ("ninja/fetchers.py", ("poe2brain.ninja.service", ".service")),
         ("ninja/scoring.py", ("poe2brain.ninja.service", ".service")),
         ("trade/arbitrage_orderbook.py", ("poe2brain.trade.arbitrage", ".arbitrage")),

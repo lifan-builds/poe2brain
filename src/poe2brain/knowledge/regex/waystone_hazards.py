@@ -28,7 +28,6 @@ from poe2brain.knowledge.regex.syntax import (
     CompiledStashRegex,
     compile_minimal_stash_regex,
 )
-from poe2brain.models.builds import BuildStats, DewateredAudit
 from poe2brain.models.common import Poe2Model
 
 
@@ -81,15 +80,15 @@ def normalize_archetypes(archetypes: Sequence[str] | None) -> list[str]:
 
 
 def detect_archetypes_from_build(
-    build: BuildStats | DewateredAudit | Mapping[str, Any] | None,
+    build: Mapping[str, Any] | Any | None,
 ) -> list[str]:
-    """Infer Waystone hazard archetypes from a PoB2 `BuildStats`, `DewateredAudit`, or dict."""
+    """Infer Waystone hazard archetypes from a build stats object or dict."""
     if build is None:
         return []
 
-    if isinstance(build, DewateredAudit):
+    if hasattr(build, "sustainable_pinnacle_stats"):
         stats = build.sustainable_pinnacle_stats.model_dump()
-    elif isinstance(build, BuildStats):
+    elif hasattr(build, "model_dump"):
         stats = build.model_dump()
     elif isinstance(build, Mapping):
         if "sustainable_pinnacle_stats" in build and isinstance(
@@ -194,7 +193,7 @@ def detect_archetypes_from_build(
 def compile_waystone_hazards(
     *,
     archetypes: Sequence[str] | None = None,
-    build: BuildStats | DewateredAudit | Mapping[str, Any] | None = None,
+    build: Mapping[str, Any] | Any | None = None,
     include_dangerous: bool = False,
     max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
     min_token_len: int = 4,

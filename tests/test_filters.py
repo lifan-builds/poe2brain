@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from poe2brain.config import get_pob2_paths
 from poe2brain.filters import (
     BUILTIN_THEME_PRESETS,
     FilterGenerator,
@@ -18,7 +17,6 @@ from poe2brain.filters import (
     compose_theme,
     compute_wcag_contrast,
     detect_poe2_filter_dir,
-    extract_build_filter_context,
     get_filter_gamedata_index,
     install_filter_bundle,
     list_visual_themes,
@@ -290,34 +288,19 @@ def test_live_class_and_ascendancy_filter_matrix() -> None:
             assert weapons | offhands <= idx.valid_filter_classes
 
 
-def test_pob2_build_aware_filter_generation(pob_daemon_socket: Path) -> None:
+def test_build_aware_filter_generation() -> None:
     fg = FilterGenerator()
-    if get_pob2_paths().is_ready:
-        from poe2brain.pob import BuildService, Pob2Bridge
-
-        svc = BuildService(bridge=Pob2Bridge(socket_path=pob_daemon_socket))
-        try:
-            svc.create_character("Monk", "Invoker", level=85, slot="filter_test")
-            svc.equip_item(
-                "Rarity: RARE\nStorm Spire\nSlicing Quarterstaff\n"
-                "Implicits: 0\n+120% increased Physical Damage",
-                slot="filter_test",
-            )
-            ctx = extract_build_filter_context(svc, slot="filter_test")
-        finally:
-            svc.close()
-    else:
-        ctx = BuildFilterContext(
-            class_name="Monk",
-            ascendancy_name="Invoker",
-            level=85,
-            main_skill="Tempest Flurry",
-            weapon_filter_classes=["Quarterstaves"],
-            offhand_filter_classes=[],
-            preferred_armour_tags=["dex_int_armour", "dex_armour"],
-            uncapped_resists=["fire", "chaos"],
-            equipped_bases=["Slicing Quarterstaff"],
-        )
+    ctx = BuildFilterContext(
+        class_name="Monk",
+        ascendancy_name="Invoker",
+        level=85,
+        main_skill="Tempest Flurry",
+        weapon_filter_classes=["Quarterstaves"],
+        offhand_filter_classes=[],
+        preferred_armour_tags=["dex_int_armour", "dex_armour"],
+        uncapped_resists=["fire", "chaos"],
+        equipped_bases=["Slicing Quarterstaff"],
+    )
 
     assert "Quarterstaves" in ctx.weapon_filter_classes
     res = fg.generate(

@@ -2,12 +2,13 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import errno
 import json
 import sqlite3
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import Any, Literal
 
 from poe2brain.config import get_gamedata_db_path, get_pob_slot_snapshot_path
 from poe2brain.discovery.mig.pob2_blindspot import find_pob2_src
@@ -23,11 +24,18 @@ from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.tree import load_passive_tree_from_sqlite
 from poe2brain.models.filters import BuildFilterContext, SoundPackManifest, VisualThemeSpec
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml, inspect_pob2_xml_or_code
-from poe2brain.pob.bootstrap import is_pob2_commit_current
-from poe2brain.pob.local_sync import build_input_file
 
-if TYPE_CHECKING:
-    from poe2brain.pob.service import BuildService
+
+def build_input_file(source: str) -> Path | None:
+    if "\n" in source or source.startswith(("<", "{", "http://", "https://")):
+        return None
+    path = Path(source).expanduser()
+    try:
+        return path if path.is_file() else None
+    except OSError as exc:
+        if exc.errno == errno.ENAMETOOLONG:
+            return None
+        raise
 
 WEAPON_FILTER_CLASSES: frozenset[str] = frozenset(
     {
@@ -155,7 +163,7 @@ def _skill_weapon_classes(skill: str, idx: FilterGamedataIndex) -> list[str]:
     if "UsedByProxy" in types or "UsedByTotem" in types:
         return []
     src = find_pob2_src()
-    if src and is_pob2_commit_current():
+    if src:
         native = _native_weapon_requirements(src)
         if row["skill_id"] in native:
             weapon = native[row["skill_id"]]
@@ -679,16 +687,13 @@ def extract_build_filter_context_from_xml(
 
 
 def extract_build_filter_context(
-    build_service: BuildService | None = None,
+    build_service: Any = None,
     *,
     pob_code: str | Path | None = None,
     slot: str = "main",
     index: FilterGamedataIndex | None = None,
 ) -> BuildFilterContext:
     idx = index or get_filter_gamedata_index()
-    bridge_idle = build_service is None or (
-        not build_service.bridge.is_running and not build_service.bridge.is_hibernated
-    )
 
     if pob_code is not None:
         raw_pob = (
@@ -700,26 +705,22 @@ def extract_build_filter_context(
             raw_pob = path.read_text(encoding="utf-8")
 
         if not raw_pob.startswith(("{", "http://", "https://")):
-            try:
-                xml_text = decode_pob2_code_to_xml(raw_pob)
-            except ValueError:
-                xml_text = ""
-            if xml_text and (build_service is None or (bridge_idle and "<PlayerStat" in xml_text)):
+            xml_text = decode_pob2_code_to_xml(raw_pob)
+            if xml_text:
                 return extract_build_filter_context_from_xml(xml_text, index=idx)
 
         if build_service is None:
-            from poe2brain.pob.service import get_default_build_service
-
-            build_service = get_default_build_service()
+            raise ValueError(
+                "Pass a PoB2 XML/share code, file path, or 'archetype:<name>' to generate "
+                "a build-aware loot filter."
+            )
         build_service.load_build(pob_code, slot=slot)
-    elif bridge_idle:
+    elif build_service is None:
         snap_path = get_pob_slot_snapshot_path(slot)
         if snap_path.is_file():
             snap_xml = snap_path.read_text(encoding="utf-8")
-            if build_service is None or "<PlayerStat" in snap_xml:
-                return extract_build_filter_context_from_xml(snap_xml, index=idx)
-        if build_service is None:
-            raise ValueError(f"No persisted PoB2 XML snapshot found for slot {slot!r}.")
+            return extract_build_filter_context_from_xml(snap_xml, index=idx)
+        raise ValueError(f"No persisted PoB2 XML snapshot found for slot {slot!r}.")
 
     assert build_service is not None
     summary = build_service.inspect_build(slot=slot, include_item_raw=False)
@@ -859,7 +860,7 @@ def _query_top_bases_for_context(
 
 
 def resolve_combined_build_context(
-    build_service: BuildService | None,
+    build_service: Any | None,
     index: FilterGamedataIndex,
     *,
     build_context: BuildFilterContext | None = None,

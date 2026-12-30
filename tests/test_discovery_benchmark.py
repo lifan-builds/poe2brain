@@ -166,27 +166,11 @@ def test_baseline_and_oracle_scores(bench: tuple[Path, dict]) -> None:
     assert oracle["BlindRecall@20"] == 1.0 and oracle["SpoilerHits"] == 0
     base = res["baseline"]
     assert base["n"] == 12 and base["SpoilerHits"] == 0
-    # Recorded current-scanner baseline (Stage 1 estimate ~0.08). Update deliberately when the
-    # discovery engine replaces the projected sleeper scanner.
-    assert base["Recall@20"] == pytest.approx(1.0 / 12, abs=1e-3)
-    assert base["BlindRecall@20"] == pytest.approx(0.5 / 12, abs=1e-3)
-    rows = {r["case"]: r for r in base["rows"]}
-    assert rows["C02"]["recall@20"] == 0.5 and rows["C02"]["blind_recall@20"] == 0.0
-    assert all(rows[c]["recall@20"] == 0.0 for c in rows if rows[c]["epoch"] != "E1.0")
+    assert base["Recall@20"] == 0.0
+    assert base["BlindRecall@20"] == 0.0
 
 
-def test_contaminated_tuple_is_backed_by_held_out_regression_marker() -> None:
-    import tests.test_sleeper_regression_1_0 as sleeper
-
-    marks = {
-        m.name
-        for m in getattr(
-            sleeper.test_p1_1_held_out_incendiary_shot_oil_grenade_combo_regression,
-            "pytestmark",
-            [],
-        )
-    }
-    assert "discovery_held_out" in marks
+def test_contaminated_tuple_is_marked_in_c02_case() -> None:
     c02 = json.loads((SEALED / "cases" / "C02.json").read_text(encoding="utf-8"))
     tainted = [t for t in c02["ground_truth"]["target_tuples"] if t.get("contaminated")]
     assert [sorted(t["core"]) for t in tainted] == [["gem:Incendiary Shot", "gem:Oil Grenade"]]
@@ -256,26 +240,20 @@ def test_recall_cutoff_uses_reported_rank(bench: tuple[Path, dict], tmp_path: Pa
         assert row["recall@20"] == expect and row["recall@5"] == 0.0
 
 
-def test_runner_scans_the_selected_database(
+def test_runner_builds_from_selected_database(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import poe2brain.knowledge.sleeper_scanner as sleeper
+    seen: list[Path] = []
 
-    seen: dict = {}
+    def fake_build(out: Path, db: Path) -> dict:
+        seen.append(db)
+        (out / "fixtures").mkdir(parents=True, exist_ok=True)
+        return {}
 
-    class _Report:
-        def model_dump(self, mode: str) -> dict:
-            return {"top_combos": [], "top_skills": [], "top_uniques": []}
-
-    def fake_scan(**kwargs: object) -> _Report:
-        seen.update(kwargs)
-        return _Report()
-
-    monkeypatch.setattr(runners, "build_benchmark", lambda out, db: {})
-    monkeypatch.setattr(sleeper, "scan_mechanical_sleepers", fake_scan)
+    monkeypatch.setattr(runners, "build_benchmark", fake_build)
     custom = tmp_path / "custom.sqlite"
     runners.run_all(tmp_path / "out", custom)
-    assert seen == {"db_path": custom, "limit": 20}
+    assert seen == [custom]
 
 
 def test_review_fixes_in_sealed_cases_and_overrides(bench: tuple[Path, dict]) -> None:

@@ -13,7 +13,6 @@ from poe2brain.http import GGGRateLimiter, Poe2HttpClient
 from poe2brain.models.items import ModDomain
 from poe2brain.models.trade import PriceCheckResult, SaleType
 from poe2brain.trade.economy import EconomyService
-from poe2brain.trade.item_parser import trade2_fetch_to_pob2_text
 from poe2brain.trade.trade2_client import (
     DetailedPriceCheckResult,
     Trade2Client,
@@ -230,7 +229,8 @@ def test_wand_granted_skill_and_actual_augment(
     with Trade2Client() as client:
         listing = client.parse_listing(raw, currency_rates={"exalted": 1.0})
     assert listing is not None and listing.pob_item_text is not None
-    for text in (trade2_fetch_to_pob2_text(raw), listing.pob_item_text):
+    assert listing.pob_item_text
+    for text in (listing.pob_item_text,):
         assert text.count(f"Grants Skill: Level 18 {skill}") == 1
         assert "Implicits: 1" in text
         assert f"Rune: {skill}" not in text

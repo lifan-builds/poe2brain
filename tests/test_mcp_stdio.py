@@ -75,7 +75,7 @@ else:
 daemon = os.getenv("POE2BRAIN_POB_AUTO_DAEMON")
 main()
 assert os.getenv("POE2BRAIN_POB_AUTO_DAEMON") == daemon
-for module in ('mcp', 'pydantic', 'httpx', 'sqlite3', 'poe2brain.pob', 'poe2brain.mcp.common'):
+for module in ('mcp', 'pydantic', 'httpx', 'sqlite3', 'poe2brain.mcp.common'):
     assert module not in sys.modules, module
 """
     raw = subprocess.check_output(
@@ -132,16 +132,14 @@ EAGER = [
     "profile,command", [("core", ["poe2brain-mcp"]), ("full", ["poe2", "mcp"])]
 )
 async def test_pipeline_matches_live_fastmcp(isolated, profile, command):
-    tool = {"name": "poe2_regex", "arguments": {"preset": "t15_safe_xp"}}
-    if profile == "core":
-        tool = {"name": "poe2_module", "arguments": {"action": "list"}}
+    tool = {"name": "poe2_filter_presets", "arguments": {}}
     payload = (
         DISCOVERY
         + _request("tools/call", 6, **tool)
         + _request("tools/call", 7, **tool)
         + _request("ping", 8)
         + _request("tools/list", 9)
-        + _request("prompts/get", 10, name="build_review", arguments={"pob_or_url": "test"})
+        + _request("prompts/get", 10, name="loot_filter", arguments={"archetype": "Spark"})
         + _request("tools/call", 11, name="unknown")
     )
     responses = await _exchange(command, profile, payload, 13)

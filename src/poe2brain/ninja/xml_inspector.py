@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import sqlite3
 import xml.etree.ElementTree as ET
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,7 +21,29 @@ from poe2brain.knowledge.tree import (
     try_load_passive_tree_from_sqlite,
 )
 from poe2brain.models.ninja import NinjaEquippedItemSummary, NinjaSkillGroupSummary
-from poe2brain.pob.arguments import decode_pob2_code_to_xml
+
+
+def decode_pob2_code_to_xml(code_or_xml: str) -> str:
+    """Decode a URL-safe PoB2 share code or pass through raw build XML."""
+    trimmed = code_or_xml.strip()
+    if not trimmed:
+        raise ValueError("Empty PoB2 build input")
+    if trimmed.startswith("<") or "<PathOfBuilding" in trimmed[:500]:
+        return trimmed
+    compact = "".join(trimmed.split())
+    padded = compact + "=" * ((4 - len(compact) % 4) % 4)
+    try:
+        compressed = base64.urlsafe_b64decode(padded)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"Invalid base64 PoB2 share code: {exc}") from exc
+    try:
+        xml_bytes = zlib.decompress(compressed, zlib.MAX_WBITS | 32)
+    except zlib.error:
+        try:
+            xml_bytes = zlib.decompress(compressed, -zlib.MAX_WBITS)
+        except zlib.error as exc:
+            raise ValueError(f"Invalid zlib/gzip stream in PoB2 share code: {exc}") from exc
+    return xml_bytes.decode("utf-8")
 
 _ANOINT_RE = re.compile(r"^(?:\{enchant\})?Allocates\s+(.+)$", re.IGNORECASE)
 _JEWEL_SOCKET_ALLOC_RE = re.compile(r"^\d+\s+.*sockets?$", re.IGNORECASE)

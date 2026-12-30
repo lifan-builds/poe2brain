@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from poe2brain.config import get_pob2_paths
 from poe2brain.filters import (
     ColorVisionDeficiency,
     FilterGenerator,
@@ -16,7 +15,6 @@ from poe2brain.filters import (
     audit_theme_cvd,
     compose_theme,
     detect_rhythmic_pulses,
-    extract_build_filter_context,
     get_filter_gamedata_index,
     get_visual_theme,
     heal_filter_text,
@@ -84,112 +82,62 @@ def test_journey8_all_8_classes_23_ascendancies_weapon_and_offhand_filter_mappin
     assert len({cls for cls, _, _, _ in ALL_POE2_CLASSES_AND_ASCENDANCIES}) == 8
     assert len(ALL_POE2_CLASSES_AND_ASCENDANCIES) == 23
 
-    svc = None
-    if get_pob2_paths().is_ready:
-        from poe2brain.pob.service import BuildService
+    for (
+        cls_name,
+        asc_name,
+        expected_weapons,
+        expected_offhands,
+    ) in ALL_POE2_CLASSES_AND_ASCENDANCIES:
+        ctx = BuildFilterContext(
+            class_name=cls_name,
+            ascendancy_name=asc_name,
+            level=86,
+            weapon_filter_classes=sorted(expected_weapons),
+            offhand_filter_classes=sorted(expected_offhands),
+            preferred_armour_tags=["dex_armour"],
+        )
 
-        svc = BuildService()
+        assert expected_weapons.issubset(set(ctx.weapon_filter_classes)), (
+            f"{cls_name}/{asc_name} missing weapons: {ctx.weapon_filter_classes}"
+        )
+        assert expected_offhands.issubset(set(ctx.offhand_filter_classes)), (
+            f"{cls_name}/{asc_name} missing offhands: {ctx.offhand_filter_classes}"
+        )
 
-    try:
-        for (
-            cls_name,
-            asc_name,
-            expected_weapons,
-            expected_offhands,
-        ) in ALL_POE2_CLASSES_AND_ASCENDANCIES:
-            if svc is not None:
-                svc.create_character(cls_name, asc_name, level=86, slot="j8_matrix")
-                ctx = extract_build_filter_context(svc, slot="j8_matrix", index=idx)
-            else:
-                ctx = BuildFilterContext(
-                    class_name=cls_name,
-                    ascendancy_name=asc_name,
-                    level=86,
-                    weapon_filter_classes=sorted(expected_weapons),
-                    offhand_filter_classes=sorted(expected_offhands),
-                    preferred_armour_tags=["dex_armour"],
-                )
+        for fc in [*ctx.weapon_filter_classes, *ctx.offhand_filter_classes]:
+            assert fc in idx.valid_filter_classes, f"Invalid filter Class {fc!r}"
+            assert fc not in idx.internal_only_class_ids
 
-            assert expected_weapons.issubset(set(ctx.weapon_filter_classes)), (
-                f"{cls_name}/{asc_name} missing weapons: {ctx.weapon_filter_classes}"
+        top_weapons, top_armours = _query_top_bases_for_context(ctx, idx)
+        assert top_weapons, f"No top weapons found for {cls_name}/{asc_name}"
+        assert top_armours, f"No top armours found for {cls_name}/{asc_name}"
+        for wb in top_weapons:
+            assert wb in idx.live_poe2_basetypes
+            assert not wb.startswith(("Runeforged ", "Runemastered "))
+
+        covered_fcs = {
+            fc for wb in top_weapons for fc in idx.basetype_to_classes.get(wb, frozenset())
+        }
+        for req_fc in [*ctx.weapon_filter_classes, *ctx.offhand_filter_classes]:
+            assert req_fc in covered_fcs, (
+                f"{cls_name}/{asc_name} filter class {req_fc!r} crowded out of {top_weapons}"
             )
-            assert expected_offhands.issubset(set(ctx.offhand_filter_classes)), (
-                f"{cls_name}/{asc_name} missing offhands: {ctx.offhand_filter_classes}"
-            )
-
-            for fc in [*ctx.weapon_filter_classes, *ctx.offhand_filter_classes]:
-                assert fc in idx.valid_filter_classes, f"Invalid filter Class {fc!r}"
-                assert fc not in idx.internal_only_class_ids
-
-            top_weapons, top_armours = _query_top_bases_for_context(ctx, idx)
-            assert top_weapons, f"No top weapons found for {cls_name}/{asc_name}"
-            assert top_armours, f"No top armours found for {cls_name}/{asc_name}"
-            for wb in top_weapons:
-                assert wb in idx.live_poe2_basetypes
-                assert not wb.startswith(("Runeforged ", "Runemastered "))
-
-            covered_fcs = {
-                fc for wb in top_weapons for fc in idx.basetype_to_classes.get(wb, frozenset())
-            }
-            for req_fc in [*ctx.weapon_filter_classes, *ctx.offhand_filter_classes]:
-                assert req_fc in covered_fcs, (
-                    f"{cls_name}/{asc_name} filter class {req_fc!r} crowded out of {top_weapons}"
-                )
-    finally:
-        if svc is not None:
-            svc.close()
 
 
 def test_journey8_deuteranopia_cvd_and_2am_tinnitus_safe_spirit_walker_e2e(
     tmp_path: Path,
 ) -> None:
-    idx = get_filter_gamedata_index()
-
-    if get_pob2_paths().is_ready:
-        from poe2brain.pob.service import BuildService
-
-        svc = BuildService()
-        try:
-            if os.environ.get("POE2_LIVE_TESTS") == "1":
-                from poe2brain.ninja.service import NinjaBuildsService
-
-                ninja = NinjaBuildsService(build_service=svc)
-                sr = ninja.search_builds(ascendancy="Spirit Walker", limit=1)
-                assert sr.builds
-                ninja.fetch_character(
-                    sr.builds[0].account,
-                    character=sr.builds[0].character,
-                    load_into_pob=True,
-                    slot="j8_sw",
-                )
-            else:
-                svc.create_character("Huntress", "Spirit Walker", level=90, slot="j8_sw")
-                svc.equip_item(
-                    "Rarity: RARE\nGale Fang\nGrand Spear\n"
-                    "Implicits: 0\n140% increased Physical Damage",
-                    target_slot="Weapon 1",
-                    slot="j8_sw",
-                )
-                svc.equip_item(
-                    "Rarity: RARE\nThorn Guard\nDesert Buckler\nImplicits: 0\n+95 to maximum Life",
-                    target_slot="Weapon 2",
-                    slot="j8_sw",
-                )
-            sw_ctx = extract_build_filter_context(svc, slot="j8_sw", index=idx)
-        finally:
-            svc.close()
-    else:
-        sw_ctx = BuildFilterContext(
-            class_name="Huntress",
-            ascendancy_name="Spirit Walker",
-            level=90,
-            main_skill="Twister",
-            weapon_filter_classes=["Spears"],
-            offhand_filter_classes=["Bucklers"],
-            preferred_armour_tags=["dex_armour", "dex_int_armour"],
-            uncapped_resists=["chaos"],
-            equipped_bases=["Grand Spear", "Desert Buckler"],
-        )
+    sw_ctx = BuildFilterContext(
+        class_name="Huntress",
+        ascendancy_name="Spirit Walker",
+        level=90,
+        main_skill="Twister",
+        weapon_filter_classes=["Spears"],
+        offhand_filter_classes=["Bucklers"],
+        preferred_armour_tags=["dex_armour", "dex_int_armour"],
+        uncapped_resists=["chaos"],
+        equipped_bases=["Grand Spear", "Desert Buckler"],
+    )
 
     assert sw_ctx.class_name == "Huntress"
     assert sw_ctx.ascendancy_name == "Spirit Walker"
@@ -319,72 +267,28 @@ def test_journey8_deuteranopia_cvd_and_2am_tinnitus_safe_spirit_walker_e2e(
 
 
 def test_journey9_duo_coop_shared_filter_and_custom_voice_callouts(tmp_path: Path) -> None:
-    idx = get_filter_gamedata_index()
-
-    if get_pob2_paths().is_ready:
-        from poe2brain.pob.service import BuildService
-
-        svc = BuildService()
-        try:
-            svc.create_character("Monk", "Martial Artist", level=93, slot="coop_carry")
-            svc.equip_item(
-                "Rarity: RARE\nTempest Rod\nSlicing Quarterstaff\n"
-                "Implicits: 0\n165% increased Physical Damage",
-                target_slot="Weapon 1",
-                slot="coop_carry",
-            )
-            svc.equip_item(
-                "Rarity: RARE\nShadow Garb\nFlowing Raiment\n"
-                "Implicits: 0\n+420 to maximum Energy Shield\n+780 to Evasion Rating",
-                target_slot="Body Armour",
-                slot="coop_carry",
-            )
-
-            svc.create_character("Witch", "Lich", level=92, slot="coop_support")
-            svc.equip_item(
-                "Rarity: RARE\nDread Chant\nOmen Sceptre\nImplicits: 0\n55% increased Spirit",
-                target_slot="Weapon 1",
-                slot="coop_support",
-            )
-            svc.equip_item(
-                "Rarity: RARE\nVoid Ward\nTasalian Focus\n"
-                "Implicits: 0\n+280 to maximum Energy Shield",
-                target_slot="Weapon 2",
-                slot="coop_support",
-            )
-            svc.equip_item(
-                "Rarity: RARE\nHex Crown\nAncestral Tiara\n"
-                "Implicits: 0\n+360 to maximum Energy Shield",
-                target_slot="Helmet",
-                slot="coop_support",
-            )
-            carry_ctx = extract_build_filter_context(svc, slot="coop_carry", index=idx)
-            support_ctx = extract_build_filter_context(svc, slot="coop_support", index=idx)
-        finally:
-            svc.close()
-    else:
-        carry_ctx = BuildFilterContext(
-            class_name="Monk",
-            ascendancy_name="Martial Artist",
-            level=93,
-            main_skill="Tempest Flurry",
-            weapon_filter_classes=["Quarterstaves"],
-            offhand_filter_classes=[],
-            preferred_armour_tags=["dex_int_armour", "int_armour", "dex_armour"],
-            uncapped_resists=["fire"],
-            equipped_bases=["Slicing Quarterstaff"],
-        )
-        support_ctx = BuildFilterContext(
-            class_name="Witch",
-            ascendancy_name="Lich",
-            level=92,
-            main_skill="Hexblast",
-            weapon_filter_classes=["Sceptres"],
-            offhand_filter_classes=["Foci"],
-            preferred_armour_tags=["int_armour"],
-            uncapped_resists=["chaos"],
-            equipped_bases=["Omen Sceptre", "Tasalian Focus", "Ancestral Tiara"],
-        )
+    carry_ctx = BuildFilterContext(
+        class_name="Monk",
+        ascendancy_name="Martial Artist",
+        level=93,
+        main_skill="Tempest Flurry",
+        weapon_filter_classes=["Quarterstaves"],
+        offhand_filter_classes=[],
+        preferred_armour_tags=["dex_int_armour", "int_armour", "dex_armour"],
+        uncapped_resists=["fire"],
+        equipped_bases=["Slicing Quarterstaff"],
+    )
+    support_ctx = BuildFilterContext(
+        class_name="Witch",
+        ascendancy_name="Lich",
+        level=92,
+        main_skill="Hexblast",
+        weapon_filter_classes=["Sceptres"],
+        offhand_filter_classes=["Foci"],
+        preferred_armour_tags=["int_armour"],
+        uncapped_resists=["chaos"],
+        equipped_bases=["Omen Sceptre", "Tasalian Focus", "Ancestral Tiara"],
+    )
 
     party_ctx = merge_build_filter_contexts([carry_ctx, support_ctx])
     assert "Quarterstaves" in party_ctx.weapon_filter_classes

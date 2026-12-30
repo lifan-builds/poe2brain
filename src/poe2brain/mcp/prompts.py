@@ -8,69 +8,54 @@ if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
 _RULES = (
-    "Call poe2_status first. Honor its game_realm and configured lang. Ask if realm is unset. "
+    "Call poe2_status first. Honor its game_realm and configured lang. "
     "For cn use names_zh and skip international ladder and market calls. "
     "Never guess numbers. Cite tool outputs and report missing values as None.\n"
 )
 
 
 def register_prompts(server: FastMCP, profile: str) -> None:
+    del profile
     rules = _RULES
-    if profile == "core":
-        rules += (
-            "For tools missing from the direct list, use poe2_module(action='list') to find "
-            "the module, then describe it and call with module, tool and args.\n"
-        )
-
-    @server.prompt()
-    def build_review(pob_or_url: str) -> str:
-        """Audit a PoB build and rank three fixes by measured impact."""
-        return (
-            f"{rules}Run poe2_pob_load(source={pob_or_url!r}), then poe2_pob_audit(full=true) "
-            "on the same build. Read defense_layers for avoidance, mitigation and recovery. "
-            "Check resists, Spirit and life/ES before damage. "
-            "Test each change separately with poe2_pob_what_if(apply=false). "
-            "Rank the top 3 fixes with before/after stat deltas and tradeoffs."
-        )
 
     @server.prompt()
     def league_starter(goal: str, budget: str, hardcore: bool) -> str:
-        """Choose a league starter and outline its leveling plan."""
+        """Choose a league starter from poe.ninja meta and synced gamedata."""
         preset = "hc_tank" if hardcore else "league_start"
         return (
             f"{rules}Choose a starter for {goal!r} within {budget!r}, hardcore={hardcore}. "
             "On international, check poe2_ninja_snapshots for freshness and compare "
-            f"poe2_ninja_search results using preset='{preset}' in the matching league. "
-            "For cn use poe2_search_knowledge and player-supplied builds. "
-            "Weigh survival and gear dependence. Run poe2_explain_mechanic on the chosen skill. "
-            "Justify one pick and give a leveling plan with skills, supports, gear priorities "
-            "and the transition to maps."
+            f"poe2_ninja_search results using preset='{preset}' in the matching league, plus "
+            "poe2_meta_ladder for ascendancy demand. "
+            "Use poe2_search_knowledge to verify key skills and mechanics. "
+            "Justify one pick and outline skills, supports, and map progression."
         )
 
     @server.prompt()
-    def gear_upgrade(slot: str, budget_divines: float) -> str:
-        """Rank affordable upgrades for an equipment slot on the loaded build."""
+    def loot_filter(strictness: str, theme: str = "forbidden_abyss") -> str:
+        """Generate or restyle a validated PoE2 loot filter."""
         return (
-            f"{rules}Upgrade equip_slot={slot!r} on the loaded build for up to "
-            f"{budget_divines} Divine. Use Exalted=1.0. On international, multiply the budget "
-            "by divine_exalted from poe2_currency_price(query='rates'), then run "
-            "poe2_find_upgrades with that max_exalted. Ask for an Exalted cap if the rate "
-            "is missing. For cn request the cap and priced item offers. "
-            "Measure each candidate with poe2_pob_eval_item using item_text and price_exalted. "
-            "Run poe2_plan_upgrades with the Exalted cap in budgets and either "
-            "offers or equip_slots. When poe2_find_upgrades returns top_picks, present only the "
-            "Top 2-3 curated stat-per-Ex picks (exact rolls, price_ex, why_best_value, "
-            "account-pinned seller-search buy_url) and flag defensive losses; for cn offline "
-            "plans present the measured gain, supplied price, and defensive trade-offs."
+            f"{rules}Inspect poe2_filter_presets first, then run poe2_filter_generate "
+            f"(strictness={strictness!r}, theme={theme!r}) or poe2_filter_restyle if the user "
+            "supplies an existing filter or NeverSink tier. Verify zero validation errors via "
+            "poe2_filter_validate and report the output file path and tier highlights."
         )
 
     @server.prompt()
-    def craft_plan(base: str, target_mods: str, budget: str) -> str:
-        """Plan a craft for target modifiers and a spending limit."""
+    def market_arbitrage(budget: str, gold: int = 80000) -> str:
+        """Scan live market rates, exchange arbitrage, and farming loops."""
         return (
-            f"{rules}Use base={base!r} and target={target_mods!r} throughout. "
-            "Find the best item level with poe2_craft_sweetspot and check poe2_craft_odds "
-            "at that ilvl. Run poe2_craft_plan at the same ilvl. For cn use offline_prices=true "
-            "and ask for local prices. Compare expected cost with the budget of "
-            f"{budget!r}. Give ordered steps, hit odds where available and a stop condition."
+            f"{rules}Check poe2_market_economy(query='rates') for Exalted/Divine rates, "
+            f"then run poe2_scan_arbitrage(budget={budget!r}, gold={gold}) and "
+            "poe2_farming_strategy(stage='mid', budget=...) to compare active farming vs "
+            "currency exchange opportunities."
+        )
+
+    @server.prompt()
+    def combo_discovery(query: str = "") -> str:
+        """Discover non-obvious PoE2 mechanic interactions from synced gamedata."""
+        return (
+            f"{rules}Run poe2_discover_combos(mode='combos', query={query!r}) and "
+            "poe2_discover_combos(mode='structural', query=...) to surface candidate interactions, "
+            "then verify the involved gems and uniques with poe2_search_knowledge."
         )

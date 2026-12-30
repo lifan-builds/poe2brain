@@ -440,8 +440,8 @@ def test_search_classes_and_ascendancies_via_knowledge_service(service: Knowledg
     }
 
 
-def test_knowledge_1_0_catalog_relic_tablet_and_day0_alignment() -> None:
-    from poe2brain.knowledge import day0, meta_catalog, relic
+def test_knowledge_1_0_catalog_relic_tablet_alignment() -> None:
+    from poe2brain.knowledge import meta_catalog, relic
     from poe2brain.knowledge.tablet import blueprints as tablet_bp
     from poe2brain.knowledge.tablet import data as tablet_data
 
@@ -485,12 +485,6 @@ def test_knowledge_1_0_catalog_relic_tablet_and_day0_alignment() -> None:
     bp_text = str(tablet_bp._GOAL_BLUEPRINTS) + str(tablet_data.TABLET_REGEX_PRESET_SPECS)
     assert "Forgemaster's Bench" in bp_text
     assert "Reforging Bench" not in bp_text
-
-    # Day-0 regex catches new 1.0 wording without version lock-in
-    ailment_pat = next(pat for tag, pat, _ in day0._TAG_PATTERNS if tag == "ailment_bridge")
-    assert ailment_pat.search("Poisons you inflict are Necrotic Poison")
-    assert ailment_pat.search("Inflicts Decay on Hit")
-    assert ailment_pat.search("Opening Blows against Full Life")
 
 
 def test_knowledge_service_surfaces_patch_1_0_deltas(service: KnowledgeService) -> None:

@@ -20,7 +20,6 @@ from poe2brain.knowledge.regex import (
     get_mod_catalog,
     validate_poe2_regex_syntax,
 )
-from poe2brain.mcp.knowledge_tools import poe2_regex
 
 GOOD_BOOTS_TOOLTIP = """Item Class: Boots
 Rarity: Rare
@@ -371,11 +370,7 @@ def test_vendor_salvage_exceptional_jewel_gem_and_chinese_queries() -> None:
     assert r"^\+([4-9]|[1-9]\d) to level of" in raw_passthrough.regex
 
 
-def test_cli_and_mcp_general_regex_and_preset_discovery() -> None:
-    presets_out = poe2_regex(list_presets=True)
-    assert presets_out["within_client_limit"] is True
-    assert len(presets_out["available_presets"]) == len(REGEX_PRESETS)
-
+def test_cli_general_regex_and_preset_discovery() -> None:
     runner = CliRunner()
     res = runner.invoke(
         app,

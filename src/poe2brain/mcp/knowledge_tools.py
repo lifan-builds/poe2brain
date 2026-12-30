@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Any, Literal
-
-from pydantic import Field
+from typing import Any, Literal
 
 from poe2brain.config import (
     CN_IMPORT_HELP,
@@ -13,14 +11,13 @@ from poe2brain.config import (
     POE2_PATCH,
     GameRealm,
     LanguageCode,
+    get_gamedata_db_path,
     get_preferred_language,
     require_international,
     set_game_realm,
     set_preferred_language,
 )
 from poe2brain.mcp import common
-from poe2brain.mcp.core_tools import poe2_search_knowledge as poe2_search_knowledge
-from poe2brain.mcp.core_tools import poe2_status as poe2_status
 from poe2brain.models.knowledge import (
     POE2_STASH_REGEX_MAX_CHARS,
     RegexDomain,
@@ -34,7 +31,7 @@ def poe2_init(
     realm: GameRealm,
     lang: LanguageCode | None = None,
 ) -> dict[str, Any]:
-    """Save realm and language."""
+    """Save realm and language (CLI helper)."""
     resolved_realm = GameRealm(realm)
     set_game_realm(resolved_realm)
     resolved_lang = set_preferred_language(lang) if lang is not None else get_preferred_language()
@@ -72,12 +69,12 @@ def _run_single_knowledge_search(
     if cat_norm in ("milestone", "milestones", "progression"):
         stage = query.strip().lower() or "all"
         return svc.inspect_milestones(stage=stage).model_dump(mode="json")
-    if cat_norm in ("sleeper", "sleepers"):
-        sub_cat = query.strip().lower()
-        eff_cat = sub_cat if sub_cat in ("all", "skills", "combos", "uniques") else "all"
-        return execute_scan_sleepers(category=eff_cat, limit=limit)
     if cat_norm in ("tree", "passive_tree", "passives_all"):
         return svc.search_passive_tree(query, limit=limit).model_dump(mode="json")
+    if cat_norm in ("ascendancy", "ascendancies", "class", "classes"):
+        return execute_inspect_ascendancy(name_or_class=query.strip() or None)
+    if cat_norm == "mechanic" and query.strip():
+        return execute_explain_mechanic(query.strip(), limit=limit)
     records = svc.search(
         query,
         category=category,
@@ -100,6 +97,55 @@ def _run_single_knowledge_search(
                 f"{names} (pass include_unobtainable=True to include historical entries)."
             )
     return payload
+
+
+def poe2_search_knowledge(
+    query: str = "",
+    category: str | None = None,
+    limit: int = 12,
+    queries: list[str] | None = None,
+    patch_feed: bool = False,
+    since: str | None = None,
+    source: Literal["sqlite", "wiki"] = "sqlite",
+    include_unobtainable: bool = False,
+) -> dict[str, Any]:
+    """Search synced PoE2 gamedata (mechanics, gems, uniques, bases, tree, bosses) or wiki."""
+
+    def _search(term: str, count: int) -> dict[str, Any]:
+        if patch_feed:
+            from poe2brain.knowledge.patch_feed import execute_patch_feed
+
+            return execute_patch_feed(term, since=since, limit=count)
+        return _run_single_knowledge_search(
+            term,
+            category=category,
+            limit=count,
+            include_unobtainable=include_unobtainable,
+        )
+
+    def _run() -> dict[str, Any]:
+        if source == "wiki":
+            from poe2brain.knowledge.community import execute_community_wiki
+
+            if queries is not None or category:
+                raise ValueError("Wiki lookup takes a single query without a category.")
+            return execute_community_wiki(query)
+        if queries is not None:
+            cleaned = [str(q).strip() for q in queries if str(q).strip()]
+            if not cleaned:
+                raise ValueError("Provide at least one non-empty query in `queries`.")
+            per_limit = max(1, min(int(limit), 6))
+            items = [_search(q, per_limit) for q in cleaned[:_MAX_BATCH_KNOWLEDGE_QUERIES]]
+            return {
+                "batch": True,
+                "category": category,
+                "count": len(items),
+                "truncated": len(cleaned) > _MAX_BATCH_KNOWLEDGE_QUERIES,
+                "queries": items,
+            }
+        return _search(query, limit)
+
+    return common._safe_tool_call(_run)
 
 
 def execute_explain_mechanic(
@@ -127,44 +173,6 @@ def execute_explain_mechanic(
     return svc.explain_mechanic(clean_topic, limit=limit, compact=compact).model_dump(mode="json")
 
 
-def poe2_explain_mechanic(
-    topic: str = "",
-    limit: int = 4,
-    compact: bool = False,
-    verify: bool = False,
-    topics: list[str] | None = None,
-) -> dict[str, Any]:
-    """Live rules, formulas and PoE1 traps."""
-
-    def _run() -> dict[str, Any]:
-        if topics is not None:
-            cleaned = [str(t).strip() for t in topics if str(t).strip()]
-            if not cleaned:
-                raise ValueError("Provide at least one non-empty topic in `topics`.")
-            per_limit = max(1, min(int(limit), 3))
-            items = [
-                {
-                    "topic": t,
-                    **execute_explain_mechanic(
-                        t,
-                        limit=per_limit,
-                        compact=compact,
-                        verify=verify,
-                    ),
-                }
-                for t in cleaned[:_MAX_BATCH_KNOWLEDGE_QUERIES]
-            ]
-            return {
-                "batch": True,
-                "count": len(items),
-                "truncated": len(cleaned) > _MAX_BATCH_KNOWLEDGE_QUERIES,
-                "topics": items,
-            }
-        return execute_explain_mechanic(topic, limit=limit, compact=compact, verify=verify)
-
-    return common._safe_tool_call(_run)
-
-
 def execute_inspect_companion(
     *,
     query: str | None = None,
@@ -187,51 +195,6 @@ def execute_inspect_companion(
         )
         .model_dump(mode="json")
     )
-
-
-def poe2_inspect_gem(name: str, include_unobtainable: bool = False) -> dict[str, Any]:
-    """Gem stats and variants."""
-    return common._safe_tool_call(
-        lambda: (
-            common.get_knowledge_service()
-            .inspect_gem(name, include_unobtainable=include_unobtainable)
-            .model_dump(mode="json")
-        )
-    )
-
-
-def poe2_inspect_base(name: str, ilvl: int = 82) -> dict[str, Any]:
-    """Implicits and T1 affixes."""
-    return common._safe_tool_call(
-        lambda: (
-            common.get_knowledge_service()
-            .inspect_base_item(name, ilvl=ilvl)
-            .model_dump(mode="json")
-        )
-    )
-
-
-def poe2_inspect_unique(name: str) -> dict[str, Any]:
-    """Mods and chanceability."""
-    return common._safe_tool_call(
-        lambda: common.get_knowledge_service().inspect_unique(name).model_dump(mode="json")
-    )
-
-
-def poe2_inspect_augment(query: str, limit: int = 8) -> dict[str, Any]:
-    """Runes, cores, idols and recipes."""
-
-    def _run() -> dict[str, Any]:
-        svc = common.get_knowledge_service()
-        augments = svc.inspect_augment(query, limit=limit)
-        recipes = svc.search_runeforge(query, limit=limit)
-        return {
-            "query": query,
-            "augments": [a.model_dump(mode="json") for a in augments],
-            "runeforge_recipes": [r.model_dump(mode="json") for r in recipes],
-        }
-
-    return common._safe_tool_call(_run)
 
 
 def execute_inspect_ascendancy(
@@ -294,20 +257,80 @@ def execute_meta_ladder(
     return report.model_dump(mode="json")
 
 
-def poe2_inspect_ascendancy(
-    name_or_class: str | None = None,
-    class_filter: str | None = None,
-    blind: bool = False,
-    diff_from: str | None = None,
+def poe2_meta_ladder(
+    league: str = DEFAULT_LEAGUE,
+    top_n: int = 200,
+    include_economy_signals: bool = True,
+    force_refresh: bool = False,
 ) -> dict[str, Any]:
-    """Classes, notables and choices."""
+    """Ladder ascendancy shares and live economy demand signals."""
     return common._safe_tool_call(
-        lambda: execute_inspect_ascendancy(
-            name_or_class=name_or_class,
-            class_filter=class_filter,
-            blind=blind,
-            diff_from=diff_from,
+        lambda: execute_meta_ladder(
+            league=league,
+            top_n=top_n,
+            include_economy_signals=include_economy_signals,
+            force_refresh=force_refresh,
         )
+    )
+
+
+def execute_discover_combos(
+    *,
+    mode: Literal["combos", "structural"] = "combos",
+    top_k: int = 20,
+    query: str | None = None,
+) -> dict[str, Any]:
+    db_path = get_gamedata_db_path()
+    if mode == "structural":
+        from poe2brain.discovery.generators.structural import scan_sqlite
+
+        data = scan_sqlite(db_path)
+        if query and query.strip():
+            q = query.strip().lower()
+            data = {
+                k: [r for r in rows if q in str(r).lower()]
+                for k, rows in data.items()
+            }
+        return {"mode": "structural", "patch": POE2_PATCH, "detectors": data}
+
+    from poe2brain.discovery.generators import discover
+    from poe2brain.discovery.snapshot import build_live_snapshot
+
+    snap = build_live_snapshot(db_path, use_pob2=False)
+    names = {e["eid"]: e["name"] for e in snap["entities"]}
+    doc = discover(snap, top_k=None if (query and query.strip()) else top_k, use_pob2=False)
+    hypotheses = doc["hypotheses"]
+    if query and query.strip():
+        q = query.strip().lower()
+        hypotheses = [
+            h
+            for h in hypotheses
+            if any(
+                q in names.get(eid, eid).lower()
+                for eid in (*h["core_eids"], *h["support_eids"])
+            )
+            or any(q in tag.lower() for tag in h.get("mechanism_tags", ()))
+        ][:top_k]
+        doc = {**doc, "hypotheses": hypotheses}
+    doc["entity_names"] = {
+        eid: names[eid]
+        for h in doc["hypotheses"]
+        for eid in (*h["core_eids"], *h["support_eids"])
+        if eid in names
+    }
+    doc["mode"] = "combos"
+    doc["patch"] = POE2_PATCH
+    return doc
+
+
+def poe2_discover_combos(
+    mode: Literal["combos", "structural"] = "combos",
+    top_k: int = 20,
+    query: str | None = None,
+) -> dict[str, Any]:
+    """Discover mechanic interaction combos (MIG M1-M5) or structural SQLite anomalies."""
+    return common._safe_tool_call(
+        lambda: execute_discover_combos(mode=mode, top_k=top_k, query=query)
     )
 
 
@@ -352,40 +375,12 @@ def execute_regex(
     max_gem_level: int | None = None,
     avoid_hazards: bool = False,
     archetypes: Sequence[str] | str | None = None,
-    slot: str | None = None,
-    from_build: bool = False,
-    equip_slot: str | None = None,
     include_dangerous: bool = False,
     max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
     round_down_10: bool = False,
     test_items: Sequence[str] | str | None = None,
     list_presets: bool = False,
 ) -> dict[str, Any]:
-    build_payload: dict[str, Any] | None = None
-    clean_slot = slot.strip() if (slot and slot.strip()) else None
-    if from_build:
-        clean_slot = clean_slot or "main"
-    if clean_slot:
-        svc = common.get_build_service()
-        common.ensure_pob_slot_loaded(svc, slot=clean_slot, require_existing=True)
-        insp = svc.inspect_build(slot=clean_slot)
-        if from_build:
-            from poe2brain.knowledge.regex.vendor import build_vendor_regex
-
-            return build_vendor_regex(
-                svc,
-                insp,
-                common.get_knowledge_service().db,
-                slot=clean_slot,
-                equip_slot=equip_slot,
-                max_chars=max_chars,
-                test_items=[test_items] if isinstance(test_items, str) else test_items,
-            )
-        build_payload = {
-            **(insp.get("raw_pob_stats") or {}),
-            **insp["stats"].model_dump(mode="json"),
-        }
-
     test_list: list[str] | None = None
     if isinstance(test_items, str):
         if test_items.strip():
@@ -435,7 +430,6 @@ def execute_regex(
         max_gem_level=max_gem_level,
         avoid_hazards=avoid_hazards,
         archetypes=common._coerce_csv_or_list(archetypes) or None,
-        build=build_payload,
         include_dangerous=include_dangerous,
         max_chars=max_chars,
         round_down_10=round_down_10,
@@ -443,139 +437,7 @@ def execute_regex(
         list_presets=list_presets,
         db=common.get_knowledge_service().db,
     )
-    out = result.model_dump(mode="json", exclude_none=True)
-    if clean_slot is not None:
-        out["slot"] = clean_slot
-    return out
-
-
-def poe2_meta_ladder(
-    league: str = DEFAULT_LEAGUE,
-    top_n: int = 200,
-    include_economy_signals: bool = True,
-    force_refresh: bool = False,
-) -> dict[str, Any]:
-    """Ladder shares and demand."""
-    return common._safe_tool_call(
-        lambda: execute_meta_ladder(
-            league=league,
-            top_n=top_n,
-            include_economy_signals=include_economy_signals,
-            force_refresh=force_refresh,
-        )
-    )
-
-
-def poe2_regex(
-    domain: RegexDomain = "auto",
-    preset: str | None = None,
-    must_match: Annotated[
-        list[str] | str | None,
-        Field(description="AND names, bounds (ms >= 30), tiers (t1 chaos resistance) or re:..."),
-    ] = None,
-    any_match: Annotated[list[str] | str | None, Field(description="OR clauses")] = None,
-    exclude: Annotated[list[str] | str | None, Field(description="NOT clauses")] = None,
-    item_class: Annotated[list[str] | str | None, Field(description="Classes or slots")] = None,
-    base_name: Annotated[list[str] | str | None, Field(description="Base names.")] = None,
-    rarity: Annotated[
-        list[str] | str | None,
-        Field(description="normal|magic|rare|unique"),
-    ] = None,
-    min_ilvl: int | None = None,
-    max_ilvl: int | None = None,
-    min_req_level: int | None = None,
-    max_req_level: int | None = None,
-    min_quality: int | None = None,
-    max_quality: int | None = None,
-    min_sockets: int | None = None,
-    corrupted: bool | None = None,
-    unidentified: bool | None = None,
-    fractured: bool | None = None,
-    desecrated: bool | None = None,
-    mirrored: bool | None = None,
-    sanctified: bool | None = None,
-    exceptional: bool | None = None,
-    min_tier: int | None = None,
-    max_tier: int | None = None,
-    min_revives: int | None = None,
-    max_revives: int | None = None,
-    min_waystone_drop: int | None = None,
-    min_pack_size: int | None = None,
-    min_item_rarity: int | None = None,
-    min_monster_rarity: int | None = None,
-    min_monster_effectiveness: int | None = None,
-    delirious: bool | None = None,
-    min_delirious: int | None = None,
-    min_uses: int | None = None,
-    max_uses: int | None = None,
-    min_gem_level: int | None = None,
-    max_gem_level: int | None = None,
-    avoid_hazards: bool = False,
-    archetypes: Annotated[
-        list[str] | str | None,
-        Field(description="Hazard archetypes: es_ci|mana_heavy|leech|crit|evasion."),
-    ] = None,
-    slot: str | None = None,
-    from_build: bool = False,
-    equip_slot: str | None = None,
-    include_dangerous: bool = False,
-    max_chars: int = POE2_STASH_REGEX_MAX_CHARS,
-    round_down_10: bool = False,
-    test_items: Annotated[list[str] | str | None, Field(description="Ctrl+C tooltips")] = None,
-    list_presets: bool = False,
-) -> dict[str, Any]:
-    """Stash regex or 50-char vendor regex from_build."""
-    return common._safe_tool_call(
-        lambda: execute_regex(
-            domain=domain,
-            preset=preset,
-            must_match=must_match,
-            any_match=any_match,
-            exclude=exclude,
-            item_class=item_class,
-            base_name=base_name,
-            rarity=rarity,
-            min_ilvl=min_ilvl,
-            max_ilvl=max_ilvl,
-            min_req_level=min_req_level,
-            max_req_level=max_req_level,
-            min_quality=min_quality,
-            max_quality=max_quality,
-            min_sockets=min_sockets,
-            corrupted=corrupted,
-            unidentified=unidentified,
-            fractured=fractured,
-            desecrated=desecrated,
-            mirrored=mirrored,
-            sanctified=sanctified,
-            exceptional=exceptional,
-            min_tier=min_tier,
-            max_tier=max_tier,
-            min_revives=min_revives,
-            max_revives=max_revives,
-            min_waystone_drop=min_waystone_drop,
-            min_pack_size=min_pack_size,
-            min_item_rarity=min_item_rarity,
-            min_monster_rarity=min_monster_rarity,
-            min_monster_effectiveness=min_monster_effectiveness,
-            delirious=delirious,
-            min_delirious=min_delirious,
-            min_uses=min_uses,
-            max_uses=max_uses,
-            min_gem_level=min_gem_level,
-            max_gem_level=max_gem_level,
-            avoid_hazards=avoid_hazards,
-            archetypes=archetypes,
-            slot=slot,
-            from_build=from_build,
-            equip_slot=equip_slot,
-            include_dangerous=include_dangerous,
-            max_chars=max_chars,
-            round_down_10=round_down_10,
-            test_items=test_items,
-            list_presets=list_presets,
-        )
-    )
+    return result.model_dump(mode="json", exclude_none=True)
 
 
 def execute_tablet_plan(
@@ -613,56 +475,6 @@ def execute_tablet_plan(
     return report.model_dump(mode="json")
 
 
-def poe2_tablet_plan(
-    mode: TabletToolMode | Literal["atlas"] = "plan",
-    goal: str = "currency",
-    slots: int = 3,
-    budget: TabletBudget = "mid",
-    avoid_mechanics: list[str] | str | None = None,
-    tablet: str | None = None,
-    item_text: str | None = None,
-    tablets: list[str] | str | None = None,
-    want: list[str] | str | None = None,
-    avoid: list[str] | str | None = None,
-    preset: str | None = None,
-    max_chars: int = 50,
-    subtree: str | None = None,
-    mechanics: list[str] | None = None,
-    targets: list[str | int] | None = None,
-    points: int | None = None,
-) -> dict[str, Any]:
-    """Tablets or Atlas routes and biomes."""
-    if mode == "atlas":
-        from poe2brain.knowledge.atlas import execute_atlas, load_atlas_nodes
-
-        return common._safe_tool_call(
-            lambda: execute_atlas(
-                load_atlas_nodes(common.get_knowledge_service().db),
-                subtree=subtree,
-                mechanics=mechanics or (),
-                targets=targets or (),
-                points=points,
-            )
-        )
-
-    return common._safe_tool_call(
-        lambda: execute_tablet_plan(
-            mode=mode,
-            goal=goal,
-            slots=slots,
-            budget=budget,
-            avoid_mechanics=avoid_mechanics,
-            tablet=tablet,
-            item_text=item_text,
-            tablets=tablets,
-            want=want,
-            avoid=avoid,
-            preset=preset,
-            max_chars=max_chars,
-        )
-    )
-
-
 def execute_relic_plan(
     *,
     mode: RelicToolMode = "plan",
@@ -692,52 +504,3 @@ def execute_relic_plan(
         db_path=common.get_knowledge_service().db.db_path,
     )
     return report.model_dump(mode="json")
-
-
-def poe2_relic_plan(
-    mode: RelicToolMode = "plan",
-    goal: str = "honour_cap",
-    altar: str = "full",
-    cols: int | None = None,
-    rows: int | None = None,
-    blocked_cells: str | Sequence[str] | None = None,
-    honour_res_cap: float = 75.0,
-    item_text: str | None = None,
-    relic: str | None = None,
-    max_chars: int = 50,
-) -> dict[str, Any]:
-    """Pack, inspect or filter Sekhemas relics."""
-    return common._safe_tool_call(
-        lambda: execute_relic_plan(
-            mode=mode,
-            goal=goal,
-            altar=altar,
-            cols=cols,
-            rows=rows,
-            blocked_cells=blocked_cells,
-            honour_res_cap=honour_res_cap,
-            item_text=item_text,
-            relic=relic,
-            max_chars=max_chars,
-        )
-    )
-
-
-def execute_scan_sleepers(
-    *,
-    category: Literal["all", "skills", "combos", "uniques"] = "all",
-    limit: int = 10,
-) -> dict[str, Any]:
-    return (
-        common.get_knowledge_service()
-        .scan_sleepers(category=category, limit=limit)
-        .model_dump(mode="json")
-    )
-
-
-def poe2_scan_sleepers(
-    category: Literal["all", "skills", "combos", "uniques"] = "all",
-    limit: int = 10,
-) -> dict[str, Any]:
-    """Scan patch-delta and gamedata combo sleepers."""
-    return common._safe_tool_call(lambda: execute_scan_sleepers(category=category, limit=limit))

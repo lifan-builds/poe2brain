@@ -328,10 +328,3 @@ def get_default_bundle(data_dir: Path = DEFAULT_EE2_DATA_DIR) -> EE2Bundle:
     if _DEFAULT_BUNDLE is None or _DEFAULT_BUNDLE.data_dir != data_dir:
         _DEFAULT_BUNDLE = EE2Bundle.load(data_dir=data_dir)
     return _DEFAULT_BUNDLE
-
-
-def get_default_parse_index(data_dir: Path = DEFAULT_EE2_DATA_DIR) -> Any:
-    """Return the cached SQLite-backed EE2 lookup index for fast item parsing."""
-    from poe2brain.cli._fast_trade import get_ee2_parse_index
-
-    return get_ee2_parse_index(data_dir=str(data_dir))

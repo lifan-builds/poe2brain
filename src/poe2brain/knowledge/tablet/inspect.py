@@ -28,7 +28,7 @@ from poe2brain.knowledge.tablet.models import (
 )
 from poe2brain.models.common import AffixSide
 from poe2brain.models.items import ItemRarity, ModDomain, ParsedItem
-from poe2brain.trade.item_parser import parse_clipboard_item
+from poe2brain.models.items import parse_clipboard_item_basic as parse_clipboard_item
 
 
 def _extract_uses_remaining(parsed: ParsedItem, raw_text: str) -> int | None:

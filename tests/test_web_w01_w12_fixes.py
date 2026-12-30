@@ -9,7 +9,6 @@ import re
 import shutil
 import sqlite3
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
 
 from poe2brain.knowledge.db import GamedataDB
 from poe2brain.knowledge.regex import (
@@ -393,23 +392,11 @@ def test_w12a_sekhema_full_altar_is_exact_18_slots_with_trade2_urls() -> None:
         assert rep.stash_regex.char_length <= 50
         assert rep.stash_regex.false_negatives == 0
 
-        # No relic touches a blocked corner; each relic gets a valid securable Trade2 URL.
+        # No relic touches a blocked corner.
         blocked_set = set(p.blocked_cells)
         assert p.placed
         for placed in p.placed:
             assert not (set(placed.cells) & blocked_set)
-            assert placed.trade_url is not None
-            assert placed.trade_url.startswith("https://www.pathofexile.com/trade2/search/poe2/")
-            qs = parse_qs(urlparse(placed.trade_url).query)
-            assert "q" in qs
-            payload = json.loads(unquote(qs["q"][0]))
-            assert payload["query"]["status"]["option"] == "securable"
-            assert payload["query"]["type"] == placed.relic_base
-            assert (
-                payload["query"]["filters"]["type_filters"]["filters"]["category"]["option"]
-                == "sanctum.relic"
-            )
-            assert payload["query"]["stats"][0]["filters"]
 
 
 def test_w12a_custom_blocked_cells_tuples_and_cli_string() -> None:

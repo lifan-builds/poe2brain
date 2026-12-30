@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
 
 if TYPE_CHECKING:
-    from poe2brain.models.builds import BuildStats
     from poe2brain.trade.economy import EconomyService
 
 LeagueStage = Literal["day1", "early", "mid", "endgame"]
@@ -567,7 +566,7 @@ def recommend_farming_strategies(
     stage: LeagueStage = "early",
     budget_exalted: float | None = None,
     focus: FarmingFocus = "balanced",
-    build_stats: BuildStats | None = None,
+    build_stats: Any = None,
     slot_name: str | None = None,
     force_refresh: bool = False,
     atlas_points: int | None = None,

@@ -386,21 +386,28 @@ class EconomyService:
     def _listing_quote(
         self, name: str, *, base: bool, league: str, rates: ReferenceRates
     ) -> TradeMarketQuote | None:
-        """Use the same sampled Trade2 search as the detailed gear query."""
-        from poe2brain.trade.link_builder import build_trade_link
+        """Sample up to 10 securable Trade2 listings directly."""
         from poe2brain.trade.trade2_client import Trade2Client
 
+        query: dict[str, Any] = {
+            "filters": {
+                "type_filters": {
+                    "filters": {"rarity": {"option": "normal" if base else "unique"}}
+                },
+                "misc_filters": {
+                    "filters": {
+                        "corrupted": {"option": "false"},
+                        **({"ilvl": {"min": 80}} if base else {}),
+                    }
+                },
+            }
+        }
+        if base:
+            query["type"] = name
+        else:
+            query["name"] = name
         with Trade2Client(http_client=self.http_client, economy=self) as trade:
-            result = build_trade_link(
-                base_type=name if base else None,
-                unique_name=None if base else name,
-                rarity="normal" if base else "unique",
-                min_ilvl=80 if base else None,
-                corrupted=False,
-                league=league,
-                fetch_sample=10,
-                trade2_client=trade,
-            )
+            result = trade.search_and_fetch(query, league=league, limit=10, securable_only=True)
         dist = result.distribution
         if not dist or dist.securable_median_exalted is None:
             return None

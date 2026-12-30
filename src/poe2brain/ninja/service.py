@@ -154,7 +154,7 @@ from poe2brain.ninja.store import (
 )
 
 if TYPE_CHECKING:
-    from poe2brain.pob.service import BuildService
+    from poe2brain.knowledge.meta import MetaService
 
 
 class NinjaBuildsService:
@@ -171,7 +171,7 @@ class NinjaBuildsService:
         self,
         *,
         http_client: Poe2HttpClient | None = None,
-        build_service: BuildService | None = None,
+        build_service: Any | None = None,
         meta_service: MetaService | None = None,
         corpus_path: Path | None = None,
         build_store_path: Path | None = None,
@@ -240,18 +240,10 @@ class NinjaBuildsService:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def _ensure_build_service(self) -> BuildService:
-        if self._build_service is None:
-            from poe2brain.pob.bridge import get_default_pob2_bridge
-            from poe2brain.pob.service import BuildService
-
-            self._build_service = BuildService(
-                bridge=get_default_pob2_bridge(),
-                owns_bridge=False,
-                http_client=self.http_client,
-            )
-            self._owns_build_service = True
-        return self._build_service
+    def _ensure_build_service(self) -> Any:
+        raise RuntimeError(
+            "Headless PoB2 build calculation is provided by Path-of-Agents/pob4agents."
+        )
 
     def _ensure_corpus_loaded(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Load builds from explicit `corpus_path` (if provided) or the local `BuildStore`."""

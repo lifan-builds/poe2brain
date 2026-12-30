@@ -18,7 +18,13 @@ from poe2brain.ninja.heatmap import (
     load_pob2_xml_corpus,
 )
 from poe2brain.ninja.store import BuildStore
-from poe2brain.pob.guide_xml import encode_pob2_xml_to_code
+
+
+def encode_pob2_xml_to_code(xml: str) -> str:
+    import base64
+    import zlib
+
+    return base64.urlsafe_b64encode(zlib.compress(xml.encode("utf-8"))).decode("ascii")
 
 _RING = "Rarity: RARE\nDoom Loop\nRuby Ring\nImplicits: 0\n+10% to Fire Resistance"
 

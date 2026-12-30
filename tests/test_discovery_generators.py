@@ -720,21 +720,6 @@ def test_hypotheses_are_grounded_by_complete_source_lines(bench: tuple[Path, dic
         assert all(score.grounded(h, text) for h in doc["hypotheses"]), f.name
 
 
-# --- G-17 support / lineage-support sleepers -----------------------------------------------
-
-
-def test_sleeper_scanner_scores_support_and_lineage_gems() -> None:
-    from poe2brain.knowledge.sleeper_scanner import scan_mechanical_sleepers
-
-    report = scan_mechanical_sleepers(limit=40)
-    kinds = {s.gem_kind for s in report.top_skills}
-    assert "lineage_support" in kinds
-    sup = [s for s in report.top_skills if s.gem_kind in ("support", "lineage_support")]
-    assert all(any(x.startswith(("support_", "patch_")) for x in s.leverage_signals) for s in sup)
-    support_names = {s.name for s in sup}
-    assert not any(set(c.skills) & support_names for c in report.top_combos)
-
-
 # --- G-07 supplemental Blood Fever mechanics fact ------------------------------------------
 
 
@@ -762,10 +747,7 @@ def test_blood_fever_overlay_fact_is_served_without_touching_sqlite() -> None:
 
 @pytest.fixture
 def unset_realm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from poe2brain.config import get_pob2_dir
-
     monkeypatch.delenv("POE2_REALM", raising=False)
-    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(get_pob2_dir()))
     monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path))
 
 
@@ -1050,42 +1032,13 @@ def test_structural_cli_render_ignores_localization_metadata(
     assert len(printed) == len(cmds.DETECTOR_KEYS)
 
 
-def test_overlay_fact_reaches_fast_cli_and_search(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from poe2brain.cli._fast_wiki import _fast_wiki_mechanic
+def test_overlay_fact_reaches_search(monkeypatch: pytest.MonkeyPatch) -> None:
     from poe2brain.knowledge.service import KnowledgeService
 
     monkeypatch.setenv("POE2BRAIN_LANG", "en")
-    rc = _fast_wiki_mechanic(
-        ["blood_fever_percent_max_life_cb", "--json"],
-        compact=False,
-        full=False,
-        fields_raw=[],
-        json_out=None,
-        max_bytes=None,
-    )
-    assert rc == 0
-    payload = json.loads(capsys.readouterr().out)
-    assert payload["facts"][0]["slug"] == "blood_fever_percent_max_life_cb"
     hits = KnowledgeService().search("blood fever", limit=5)
     fact = next(r for r in hits if r.id == "blood_fever_percent_max_life_cb")
     assert fact.kind == "mechanic_fact" and "2% of its maximum Life" in fact.summary
-
-
-def test_support_trigger_signal_needs_a_trigger_granting_clause() -> None:
-    from poe2brain.knowledge.sleeper_scanner import _grants_trigger, _score_support
-
-    assert _grants_trigger("Supports Curse Skills, causing them to trigger Doom Blast on death.")
-    assert _grants_trigger("Supports Warcries, Triggering a Pact to inflict Corrupted Blood.")
-    assert not _grants_trigger("Supports Storm Skills. Cannot Support Triggered Skills.")
-    assert not _grants_trigger("Supports Attacks and Warcries you use or Trigger yourself.")
-    assert not _grants_trigger("Supports Skills which Trigger other Skills.")
-    score, signals = _score_support(
-        "Supports Storm Skills, increasing their Limit. Cannot Support Triggered Skills.",
-        lineage=True,
-    )
-    assert "support_trigger_enabler" not in signals and score == 5.5
 
 
 # --- PR #31 review round 2 regressions ------------------------------------------------------
@@ -1252,47 +1205,6 @@ def test_empty_coverage_and_corrupt_cache_fall_back(tmp_path: Path) -> None:
 
 
 # --- PR #31 review round 3 regressions ------------------------------------------------------
-
-
-def test_parse_coverage_uses_windows_dll_host_without_luajit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import subprocess
-    from types import SimpleNamespace
-
-    import poe2brain.discovery.mig.pob2_blindspot as blindspot
-
-    runtime = tmp_path / "PathOfBuilding-PoE2" / "runtime"
-    runtime.mkdir(parents=True)
-    fake_paths = SimpleNamespace(
-        uses_windows_dll_host=True,
-        runtime_dir=runtime,
-        bin_dir=tmp_path / "bin",
-        luajit_bin=tmp_path / "bin" / "luajit.exe",  # absent: DLL-only install
-    )
-    monkeypatch.setattr(blindspot, "get_pob2_paths", lambda: fake_paths)
-    seen: dict = {}
-
-    def fake_run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess:
-        seen.update(cmd=cmd, env=kw["env"], cwd=kw["cwd"])
-        inp, out = Path(cmd[-2]), Path(cmd[-1])
-        rows = inp.read_text("utf-8").splitlines()
-        out.write_text("".join(f"nil\t{r}\n" for r in rows), encoding="utf-8")
-        return subprocess.CompletedProcess(cmd, 0)
-
-    monkeypatch.setattr(blindspot.subprocess, "run", fake_run)
-    src = _checkout(tmp_path)
-    assert blindspot._luajit_parse(["Line A", "Line B"], src) == ["nil", "nil"]
-    assert seen["cmd"][:4] == [
-        sys.executable,
-        "-m",
-        "poe2brain.pob.win_luajit",
-        str(blindspot.PARSE_LUA),
-    ]
-    assert str(fake_paths.luajit_bin) not in seen["cmd"]
-    assert seen["env"]["POB2_RUNTIME_DIR"] == str(runtime)
-    assert seen["env"]["LUA_CPATH"].startswith(f"{runtime}\\?.dll;")
-    assert seen["cwd"] == src
 
 
 def test_restriction_pruning_is_scoped_to_each_clause() -> None:

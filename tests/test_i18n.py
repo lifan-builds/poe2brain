@@ -190,23 +190,11 @@ def test_multiline_modifier_normalization() -> None:
     )
 
 
-def test_conquerors_trade2_cn_names_modifiers_and_instills() -> None:
-    from poe2brain.trade.link_builder import search_trade_stats
-
+def test_conquerors_cn_names_and_modifiers() -> None:
     for en, cn in (("Hinekora's Will", "辛格拉的旨意"), ("Pale Sovereign's Demand", "苍白王谕")):
         assert resolve_entity(cn, category="unique") == en
         assert resolve_entity(en, category="unique", target_locale="zh-CN") == cn
     assert canonical_item_modifier("3 把埋藏之刃上限") == "3 to Buried Blade Limit"
-    assert search_trade_stats("陷阱有 #% 溢出几率重新武装")[0].trade_ids == [
-        "explicit.stat_138409382"
-    ]
-    assert search_trade_stats("陷阱有#%滿溢機率會於觸發後再次武裝")[0].trade_ids == [
-        "explicit.stat_138409382"
-    ]
-    assert search_trade_stats("匕首技能有 #% 的几率使发射的投射物数量翻倍")[0].trade_ids == [
-        "explicit.stat_1441405520"
-    ]
-    assert search_trade_stats("配置 巨剑", domain="enchant")[0].option_value == 10048
     assert resolve_entity("穿刺之刃", category="skill") == "Impaling Blade"
     assert resolve_entity("月华碎影", category="skill") == "Moonbeam"
     assert get_locale_catalog().gem_zh_to_en["月华碎影"] == "Moonbeams"

@@ -2,12 +2,11 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH
-from poe2brain.models.builds import BuildStats, DewateredAudit
 from poe2brain.models.common import Poe2Model
 
 
@@ -213,8 +212,37 @@ class NinjaCharacterImport(Poe2Model):
     pob_code: str
     loaded_into_pob: bool = False
     pob_slot: str | None = None
-    pob_stats: BuildStats | None = None
-    dewatered_audit: DewateredAudit | None = None
+    pob_stats: dict[str, Any] | None = None
+    dewatered_audit: dict[str, Any] | None = None
+    notes: list[str] = Field(default_factory=list)
+
+
+class CharacterTimelinePoint(Poe2Model):
+    label: str
+    available: bool
+    http_status: int | None = None
+    level: int | None = None
+    class_name: str | None = None
+    ascendancy_name: str | None = None
+    main_skill: str | None = None
+    effective_dps: float | None = None
+    total_ehp: float | None = None
+    unique_items: list[str] = Field(default_factory=list)
+    keystones: list[str] = Field(default_factory=list)
+    pob_code: str | None = None
+
+
+class CharacterTimelineReport(Poe2Model):
+    account: str
+    character: str
+    league: str
+    overview_slug: str
+    available_time_machine_labels: list[str] = Field(default_factory=list)
+    probed_points: list[CharacterTimelinePoint] = Field(default_factory=list)
+    earliest_available_label: str | None = None
+    latest_available_label: str | None = None
+    stepping_stone_label: str | None = None
+    stepping_stone_note: str | None = None
     notes: list[str] = Field(default_factory=list)
 
 

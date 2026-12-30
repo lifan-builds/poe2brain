@@ -2,7 +2,6 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
-import os
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -43,126 +42,27 @@ def _try_stdlib_fast_path(argv: list[str]) -> int | None:
     if cleaned in (["version", "--json"], ["status", "--json"]):
         return _fast_version_json(**ctrl_kw)
 
-    if cleaned[0] == "perf":
-        from poe2brain.telemetry import run_perf_cli
-
-        return run_perf_cli(cleaned[1:], **ctrl_kw)
-
-    if len(cleaned) >= 2 and cleaned[0] == "pob":
-        from poe2brain.cli._fast_pob import (
-            _fast_pob_daemon_command,
-            _fast_pob_daemon_status,
-            _fast_pob_load_guard,
-            _fast_pob_slots,
-            _fast_pob_stats,
-        )
-
-        sub = cleaned[1]
-        rest = cleaned[2:]
-        if sub == "stats":
-            return _fast_pob_stats(rest, **ctrl_kw)
-        if sub == "slots":
-            return _fast_pob_slots(rest, **ctrl_kw)
-        if sub == "daemon":
-            return _fast_pob_daemon_status(rest, **ctrl_kw)
-        if sub == "load":
-            return _fast_pob_load_guard(rest, **ctrl_kw)
-        if sub in (
-            "audit",
-            "supports",
-            "what-if",
-            "verify",
-            "spirit",
-            "nodes",
-            "runes",
-            "radius-jewels",
-            "tree",
-            "ablate",
-            "eval-item",
-            "calc-breakdown",
-            "undo",
-            "redo",
-            "equip",
-            "weights",
-        ):
-            return _fast_pob_daemon_command(sub, rest, **ctrl_kw)
-
-    if len(cleaned) >= 2 and cleaned[0] == "trade" and cleaned[1] == "parse":
-        try:
-            from poe2brain.cli._fast_trade import try_fast_trade
-        except ImportError:
-            try_fast_trade = None
-        if try_fast_trade is not None:
-            trade_rc = try_fast_trade(argv)
-            if not isinstance(trade_rc, bool) and isinstance(trade_rc, int):
-                return trade_rc
-
-    if len(cleaned) >= 2 and cleaned[0] == "craft":
-        try:
-            from poe2brain.cli._fast_craft import try_fast_craft
-        except ImportError:
-            try_fast_craft = None
-        if try_fast_craft is not None:
-            craft_rc = try_fast_craft(argv)
-            if not isinstance(craft_rc, bool) and isinstance(craft_rc, int):
-                return craft_rc
-
-    if len(cleaned) >= 2 and cleaned[0] == "wiki":
-        sub = cleaned[1]
-        rest = cleaned[2:]
-        if sub == "mechanic":
-            from poe2brain.cli._fast_wiki import _fast_wiki_mechanic
-
-            return _fast_wiki_mechanic(rest, **ctrl_kw)
-        if sub == "companion":
-            from poe2brain.cli._fast_wiki import _fast_wiki_companion
-
-            return _fast_wiki_companion(rest, **ctrl_kw)
-
     return None
 
 
-# Lazy Typer CLI construction (loaded only when fast-path is not eligible
-# or when callers import `app` directly, e.g. via CliRunner)
-
-
 def collect_engine_status() -> Any:
-    """Collect runtime readiness status without importing heavy PoB/filter/ninja modules."""
+    """Collect runtime readiness status without importing heavy domain modules."""
     from poe2brain import ATTRIBUTION, LICENSE_SPDX, __version__
-    from poe2brain.cli._fast_common import (
-        _fast_local_pob2_tree_version,
-        _parse_version_tuple_fast,
-        _read_pob2_manifest_commit_fast,
-    )
     from poe2brain.config import (
         BUNDLED_DATA_DIR,
         DEFAULT_LEAGUE,
-        POB2_PINNED_COMMIT,
         POE2_PATCH,
         GameRealm,
         get_cache_dir,
         get_game_realm,
         get_gamedata_db_path,
-        get_pob2_paths,
     )
     from poe2brain.impersonate import impersonation_enabled
     from poe2brain.models.common import EngineStatus
-    from poe2brain.setup.updater import get_update_status
+    from poe2brain.setup.mcp_clients import CORE_MCP_TOOL_NAMES
 
-    pob2 = get_pob2_paths()
     db_path = get_gamedata_db_path()
     realm = get_game_realm()
-    actual_commit = _read_pob2_manifest_commit_fast(pob2.root_dir)
-    expected_ref = (
-        os.environ.get("POE2BRAIN_POB2_REF", POB2_PINNED_COMMIT).strip() or POB2_PINNED_COMMIT
-    )
-    matches_pinned: bool | None = None
-    if actual_commit:
-        act_low = actual_commit.lower()
-        exp_low = expected_ref.lower()
-        matches_pinned = act_low.startswith(exp_low) or exp_low.startswith(act_low)
-
-    tree_ver = _fast_local_pob2_tree_version()
     return EngineStatus(
         game_realm=realm,
         version=__version__,
@@ -173,21 +73,9 @@ def collect_engine_status() -> Any:
         cache_dir=str(get_cache_dir()),
         bundled_data_dir=str(BUNDLED_DATA_DIR),
         gamedata_db_ready=db_path.is_file(),
-        pob2_runtime_ready=pob2.is_ready,
-        pob2_luajit_path=(
-            str(pob2.luajit_bin)
-            if pob2.luajit_bin.is_file()
-            else (str(pob2.win_lua_dll) if pob2.win_lua_dll.is_file() else None)
-        ),
-        pob2_src_dir=str(pob2.src_dir) if pob2.src_dir.is_dir() else None,
-        pob2_commit=actual_commit,
-        pob2_commit_matches_pinned=matches_pinned,
-        pob2_tree_version=tree_ver,
-        pob2_tree_native_1_0=bool(
-            tree_ver and _parse_version_tuple_fast(tree_ver.replace("_", "."))[:2] >= (1, 0)
-        ),
         browser_impersonation=impersonation_enabled(),
-        update=get_update_status(),
+        companion_of="Path-of-Agents/pob4agents",
+        tool_count=len(CORE_MCP_TOOL_NAMES),
     )
 
 
@@ -232,8 +120,6 @@ def _build_typer_app() -> Any:
         set_output_controls,
     )
 
-    # Expose annotation names in module globals for PEP 563 (`from __future__ import annotations`)
-    # evaluation by Typer's `inspect.signature(..., eval_str=True)`.
     globals().update(
         {
             "Annotated": Annotated,
@@ -264,7 +150,7 @@ def _build_typer_app() -> Any:
         args: list[str],
         ctx: typer.Context | None = None,
     ) -> tuple[OutputControls, list[str]]:
-        """Hoist universal JSON output flags from anywhere in argv (before or after subcommands)."""
+        """Hoist universal JSON output flags from anywhere in argv."""
         compact = False
         full = False
         fields_raw: list[str] = []
@@ -396,8 +282,7 @@ def _build_typer_app() -> Any:
 
         def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
             controls, cleaned = _extract_output_controls(list(args), ctx=ctx)
-            # Trade and economy accept the one-shot realm after the command too.
-            if cleaned[:1] in (["trade"], ["econ"]):
+            if cleaned[:1] == ["econ"]:
                 for pos, arg in enumerate(cleaned):
                     if arg == "--":
                         break
@@ -464,11 +349,6 @@ def _build_typer_app() -> Any:
                 parent: Any = None,
                 **extra: Any,
             ) -> Any:
-                # Handle the bare switch after root options such as --realm have been parsed.
-                if name == "trade" and args[:1] in (["link"], ["search"]) and "--corrupted" in args:
-                    pos = args.index("--corrupted") + 1
-                    if pos == len(args) or args[pos].startswith("-"):
-                        args.insert(pos, "yes")
                 return self._load().make_context(info_name, args, parent=parent, **extra)
 
             def invoke(self, ctx: Any) -> Any:
@@ -557,7 +437,7 @@ def _build_typer_app() -> Any:
             ),
         ] = False,
     ) -> None:
-        """Path of Exile 2 intelligence engine for AI agents and power users."""
+        """Companion PoE2 Tool/MCP pack paired with Path-of-Agents/pob4agents."""
         if realm is not None:
             token = realm_override.set(realm)
             ctx.call_on_close(lambda: realm_override.reset(token))
@@ -567,7 +447,7 @@ def _build_typer_app() -> Any:
             typer.echo(ctx.get_help())
 
     def _fast_version_cmd(json_output: JsonOpt = False) -> None:
-        """Show poe2brain version, target PoE2 patch, default league, and runtime readiness."""
+        """Show poe2brain version, target PoE2 patch, default league, and readiness."""
         if not json_output:
             from poe2brain.cli.setup_cmds import version_cmd as _setup_version_cmd
 
@@ -592,8 +472,9 @@ def _build_typer_app() -> Any:
         name="poe2",
         cls=_PoE2CliGroup,
         help=(
-            "poe2brain — Path of Exile 2 intelligence CLI. Run 'poe2 mcp' for stdio MCP.\n\n"
-            "Universal --json output flags (accepted on any command): "
+            "poe2brain — 14-tool PoE2 companion CLI & MCP pack paired with "
+            "Path-of-Agents/pob4agents. Run 'poe2 mcp' for stdio MCP.\n\n"
+            "Universal --json output flags: "
             "--compact | --fields <dot.paths> | --json-out <file> | --max-bytes <N> | --full "
             "(env: POE2BRAIN_MAX_JSON_BYTES)."
         ),
@@ -603,85 +484,40 @@ def _build_typer_app() -> Any:
 
     lazy_subapps: tuple[tuple[str, str, str, str], ...] = (
         (
-            "campaign",
-            "poe2brain.cli.campaign_cmds",
-            "campaign_app",
-            "Browse campaign objectives and track progress from Client.txt.",
-        ),
-        (
             "wiki",
             "poe2brain.cli.wiki_cmds",
             "wiki_app",
-            (
-                "Pillar 1: Grounded PoE2 gamedata, mechanics, gems, bases, "
-                "tablets, relics, & regex."
-            ),
-        ),
-        (
-            "pob",
-            "poe2brain.cli.pob_cmds",
-            "pob_app",
-            "Pillar 2: Headless PoB2 calculation, audit, optimizers, tree, supports, & what-if.",
-        ),
-        (
-            "guide",
-            "poe2brain.cli.guide_cmds",
-            "guide_app",
-            "Save, compare and share local PoB2 build and crafting guides.",
+            "Synced PoE2 gamedata, mechanics, gems, bases, uniques, tablets, relics, & regex.",
         ),
         (
             "econ",
             "poe2brain.cli.trade_cmds",
             "econ_app",
-            "Pillar 3a: Live PoE2 currency & unique economy (Exalted = 1.0).",
-        ),
-        (
-            "trade",
-            "poe2brain.cli.trade_cmds",
-            "trade_app",
-            "Pillar 3b: PoE2 Ctrl+C item parser, price-checker, and live upgrade finder.",
-        ),
-        (
-            "craft",
-            "poe2brain.cli.craft_cmds",
-            "craft_app",
-            "Pillar 4: PoE2 crafting odds, Bellman MDP planner, omens, & craft profit.",
+            "Live PoE2 currency & unique economy, arbitrage, boss EV, and farming (Exalted = 1.0).",
         ),
         (
             "ninja",
             "poe2brain.cli.ninja_cmds",
             "ninja_app",
-            "Pillar 5: poe.ninja ladder search, character import, & time-machine timeline.",
+            "poe.ninja ladder snapshots, build search, character import, heatmaps, & anomalies.",
         ),
         (
             "filter",
             "poe2brain.cli.filter_cmds",
             "filter_app",
-            "Start with 'restyle semi_strict' for a NeverSink-based filter (base-only by default).",
+            "Loot filter presets, generation, NeverSink restyling, validation, & simulation.",
         ),
         (
             "discover",
             "poe2brain.cli.discover_cmds",
             "discover_app",
-            "Phase 2 mechanic discovery: MIG, M1-M5 generators, structural detectors.",
-        ),
-        (
-            "auth",
-            "poe2brain.cli.setup_cmds",
-            "auth_app",
-            "Official GGG OAuth 2.1 PKCE login for private/Day-1 PoE2 character imports.",
+            "Mechanic interaction discovery: MIG M1-M5 combo hypotheses & structural detectors.",
         ),
         (
             "sync",
             "poe2brain.cli.setup_cmds",
             "sync_app",
             "Rebuild bundled deterministic PoE2 gamedata artifacts.",
-        ),
-        (
-            "bootstrap",
-            "poe2brain.cli.setup_cmds",
-            "bootstrap_app",
-            "Bootstrap local headless runtimes.",
         ),
     )
 
@@ -692,13 +528,6 @@ def _build_typer_app() -> Any:
     built.command("version")(_fast_version_cmd)
 
     lazy_top_commands: tuple[tuple[str, str, str, str, bool], ...] = (
-        (
-            "plan",
-            "poe2brain.cli.setup_cmds",
-            "plan_cmd",
-            "Plan PoE2 tool calls and show missing inputs for a question.",
-            False,
-        ),
         (
             "init",
             "poe2brain.cli.setup_cmds",
@@ -717,14 +546,14 @@ def _build_typer_app() -> Any:
             "doctor",
             "poe2brain.cli.setup_cmds",
             "doctor_cmd",
-            "Verify PoB2 runtime, LuaJIT, SQLite gamedata DB, and MCP readiness.",
+            "Verify SQLite gamedata DB, uv, AI client configs, and network reachability.",
             False,
         ),
         (
             "setup-mcp",
             "poe2brain.cli.setup_cmds",
             "setup_mcp_cmd",
-            "Configure poe2brain MCP server for AI clients.",
+            "Configure poe2brain companion MCP server for AI clients.",
             False,
         ),
         (
@@ -735,53 +564,11 @@ def _build_typer_app() -> Any:
             False,
         ),
         (
-            "update",
-            "poe2brain.cli.setup_cmds",
-            "update_cmd",
-            "Check for and install poe2brain updates.",
-            False,
-        ),
-        (
-            "uninstall",
-            "poe2brain.cli.setup_cmds",
-            "uninstall_cmd",
-            "Uninstall poe2brain MCP entries and caches.",
-            False,
-        ),
-        (
             "translate",
             "poe2brain.cli.translate_cmds",
             "register_translate_command",
             "Translate PoE2 names in six languages or prose and subtitles in EN/ZH.",
             True,
-        ),
-        (
-            "audit-card",
-            "poe2brain.cli.web_cmds",
-            "register_web_commands",
-            "Audit a PoB2 build for ranked Top 3 DPS/EHP-per-Divine upgrades & HTML share card.",
-            True,
-        ),
-        (
-            "overlay",
-            "poe2brain.cli.campaign_cmds",
-            "overlay_cmd",
-            "Open the always-on-top campaign companion.",
-            False,
-        ),
-        (
-            "web",
-            "poe2brain.cli.web_cmds",
-            "register_web_commands",
-            "Launch the local interactive PoE2 Build Upgrade Auditor web studio ('GET /').",
-            True,
-        ),
-        (
-            "perf",
-            "poe2brain.cli.setup_cmds",
-            "perf_cmd",
-            "Show local zero-phone-home MCP/CLI latency, miss, and alert summary.",
-            False,
         ),
     )
 
@@ -813,7 +600,6 @@ def main() -> None:
         mcp_main(sys.argv[2:])
         return
 
-    os.environ.setdefault("POE2BRAIN_POB_AUTO_DAEMON", "1")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             try:
@@ -851,39 +637,23 @@ _LAZY_ATTR_EXPORTS: dict[str, tuple[str, str]] = {
     "BuildLangOpt": ("poe2brain.cli.common", "BuildLangOpt"),
     "JsonOpt": ("poe2brain.cli.common", "JsonOpt"),
     "_choose_first_realm": ("poe2brain.cli.common", "_choose_first_realm"),
-    "_display_effective_dps": ("poe2brain.cli.common", "_display_effective_dps"),
-    "_display_pob_selection": ("poe2brain.cli.common", "_display_pob_selection"),
     "_emit_json": ("poe2brain.cli.common", "_emit_json"),
-    "_fast_is_valid_equip_slot": ("poe2brain.cli._fast_pob", "_fast_is_valid_equip_slot"),
-    "_fast_is_valid_rune_equip_slot": (
-        "poe2brain.cli._fast_pob",
-        "_fast_is_valid_rune_equip_slot",
-    ),
-    "_maybe_print_tty_update_notice": ("poe2brain.cli.common", "_maybe_print_tty_update_notice"),
     "_prompt_realm": ("poe2brain.cli.common", "_prompt_realm"),
     "_read_item_input": ("poe2brain.cli.common", "_read_item_input"),
-    "_render_audited_spirit": ("poe2brain.cli.common", "_render_audited_spirit"),
-    "_render_build_stats": ("poe2brain.cli.common", "_render_build_stats"),
     "_run_cli": ("poe2brain.cli.common", "_run_cli"),
-    "auth_app": ("poe2brain.cli.setup_cmds", "auth_app"),
-    "bootstrap_app": ("poe2brain.cli.setup_cmds", "bootstrap_app"),
     "classify_error_code": ("poe2brain.cli.common", "classify_error_code"),
     "console": ("poe2brain.cli.common", "console"),
-    "craft_app": ("poe2brain.cli.craft_cmds", "craft_app"),
+    "discover_app": ("poe2brain.cli.discover_cmds", "discover_app"),
     "doctor_cmd": ("poe2brain.cli.setup_cmds", "doctor_cmd"),
     "econ_app": ("poe2brain.cli.trade_cmds", "econ_app"),
     "err_console": ("poe2brain.cli.common", "err_console"),
     "filter_app": ("poe2brain.cli.filter_cmds", "filter_app"),
     "init_cmd": ("poe2brain.cli.setup_cmds", "init_cmd"),
     "ninja_app": ("poe2brain.cli.ninja_cmds", "ninja_app"),
-    "pob_app": ("poe2brain.cli.pob_cmds", "pob_app"),
     "set_open_browser": ("poe2brain.cli.common", "set_open_browser"),
     "setup_mcp_cmd": ("poe2brain.cli.setup_cmds", "setup_mcp_cmd"),
     "setup_skill_cmd": ("poe2brain.cli.setup_cmds", "setup_skill_cmd"),
     "sync_app": ("poe2brain.cli.setup_cmds", "sync_app"),
-    "trade_app": ("poe2brain.cli.trade_cmds", "trade_app"),
-    "uninstall_cmd": ("poe2brain.cli.setup_cmds", "uninstall_cmd"),
-    "update_cmd": ("poe2brain.cli.setup_cmds", "update_cmd"),
     "version_cmd": ("poe2brain.cli.setup_cmds", "version_cmd"),
     "wiki_app": ("poe2brain.cli.wiki_cmds", "wiki_app"),
 }
@@ -907,22 +677,15 @@ __all__ = [
     "BuildLangOpt",
     "JsonOpt",
     "_choose_first_realm",
-    "_display_effective_dps",
-    "_display_pob_selection",
     "_emit_json",
-    "_maybe_print_tty_update_notice",
     "_prompt_realm",
     "_read_item_input",
-    "_render_audited_spirit",
-    "_render_build_stats",
     "_run_cli",
     "app",
-    "auth_app",
-    "bootstrap_app",
     "classify_error_code",
     "collect_engine_status",
     "console",
-    "craft_app",
+    "discover_app",
     "doctor_cmd",
     "econ_app",
     "err_console",
@@ -930,14 +693,10 @@ __all__ = [
     "init_cmd",
     "main",
     "ninja_app",
-    "pob_app",
     "setup_mcp_cmd",
     "setup_skill_cmd",
     "sync_app",
     "sys",
-    "trade_app",
-    "uninstall_cmd",
-    "update_cmd",
     "version_cmd",
     "wiki_app",
 ]

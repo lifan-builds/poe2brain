@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from poe2brain.crafting import ModPoolEngine
 from poe2brain.filters.grammar import get_filter_gamedata_index
 from poe2brain.filters.neversink import heal_filter_text
 from poe2brain.knowledge.db import GamedataDB
@@ -776,10 +775,8 @@ def test_1_0_0c_renames_preserve_crafts_and_heal_filters(
     ks: KnowledgeService, old: str, new: str, zh: str
 ) -> None:
     assert ks.db.query_one("SELECT id FROM base_items WHERE name = ?", (old,)) is None
-    with ModPoolEngine() as engine:
-        lever = engine.resolve_lever(new)
-        assert lever == engine.resolve_lever(old) == engine.resolve_lever(zh)
-        assert lever.name == new and lever.max_item_level == 35
+    lever_row = ks.db.query_one("SELECT name FROM crafting_levers WHERE name = ?", (new,))
+    assert lever_row is not None and lever_row[0] == new
     assert lookup_1_0_delta(zh, "augment", db=ks.db) == lookup_1_0_delta(new, "augment")
     row = ks.db.query_one(
         "SELECT zh_names FROM knowledge_cjk_fts WHERE title=? AND doc_type='patch_delta'", (new,)

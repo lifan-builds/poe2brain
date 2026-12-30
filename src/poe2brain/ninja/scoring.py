@@ -248,21 +248,7 @@ def _resolve_record_combo_unreliability(rec: Mapping[str, Any]) -> tuple[bool, l
     if not skills:
         return (explicit_flag or bool(explicit_factors)), explicit_factors
 
-    from poe2brain.pob.audit_synergies import detect_unmodeled_combo_factors
-
-    asc_notables = " ".join(str(n) for n in (rec.get("ascendancy_notables") or ())).lower()
-    asc_name = str(rec.get("ascendancy_name") or "").strip().lower()
-    has_alt_q = (
-        "thaumaturgy" in asc_notables
-        or "quality" in asc_notables
-        or "gemling" in asc_name
-    )
-    dyn_flag, dyn_factors, _warns = detect_unmodeled_combo_factors(
-        skills,
-        has_alt_quality_ascendancy=has_alt_q,
-    )
-    merged_factors = list(dict.fromkeys([*explicit_factors, *dyn_factors]))
-    return (explicit_flag or dyn_flag or bool(merged_factors)), merged_factors
+    return (explicit_flag or bool(explicit_factors)), explicit_factors
 
 
 def _compute_sleeper_score(

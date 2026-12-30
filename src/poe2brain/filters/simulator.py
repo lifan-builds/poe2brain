@@ -343,8 +343,13 @@ def drop_item_from_clipboard(
     index: FilterGamedataIndex | None = None,
 ) -> SimulatedDropItem:
     """Convert PoE2 `Ctrl+C` clipboard item text into a `SimulatedDropItem`."""
-    from poe2brain.models.items import ModDomain
-    from poe2brain.trade.item_parser import extract_stack_size, parse_clipboard_item
+    from poe2brain.models.items import (
+        ModDomain,
+        extract_stack_size,
+    )
+    from poe2brain.models.items import (
+        parse_clipboard_item_basic as parse_clipboard_item,
+    )
 
     parsed = parse_clipboard_item(raw_text)
     stack_sz, _ = extract_stack_size(raw_text)

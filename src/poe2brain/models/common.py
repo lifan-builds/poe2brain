@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import math
+import os
 import re
+import tempfile
 from collections.abc import Sequence
 from enum import StrEnum
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -105,25 +108,34 @@ class StatRollRange(Poe2Model):
     max: float
 
 
-class UpdateStatus(Poe2Model):
-    checked_at: str | None = None
-    latest_version: str | None = None
-    latest_poe2_patch: str | None = None
-    live_poe2_patch: str | None = None
-    update_available: bool = False
-    patch_outdated: bool = False
-    should_notify: bool = False
-    install_kind: str = "git"
-    upgrade_command: str
-    mcp_reload_hint: str
-    auto_update_enabled: bool = True
-    auto_updated_to: str | None = None
-    synced_setup_version: str | None = None
+def parse_version_tuple(raw: str | None) -> tuple[int, ...]:
+    """Parse dotted numeric version strings (e.g. '1.0.1' -> (1, 0, 1))."""
+    if not raw:
+        return ()
+    parts = [int(p) for p in re.findall(r"\d+", str(raw))]
+    return tuple(parts)
+
+
+def write_atomic(path: Path, text: str, *, overwrite: bool = True) -> None:
+    """Atomically write UTF-8 text to disk using a sibling temporary file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".tmp_poe2brain_")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        if overwrite:
+            os.replace(tmp_name, path)
+        else:
+            os.link(tmp_name, path)
+    finally:
+        Path(tmp_name).unlink(missing_ok=True)
 
 
 class EngineStatus(Poe2Model):
     version: str
-    attribution: str = "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)"
+    attribution: str = (
+        "Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)"
+    )
     license: str = "GPL-3.0-only"
     patch: str
     default_league: str | None
@@ -131,12 +143,6 @@ class EngineStatus(Poe2Model):
     cache_dir: str
     bundled_data_dir: str
     gamedata_db_ready: bool
-    pob2_runtime_ready: bool
-    pob2_luajit_path: str | None = None
-    pob2_src_dir: str | None = None
-    pob2_commit: str | None = None
-    pob2_commit_matches_pinned: bool | None = None
-    pob2_tree_version: str | None = None
-    pob2_tree_native_1_0: bool = False
+    companion_of: str = "Path-of-Agents/pob4agents"
+    tool_count: int = 14
     browser_impersonation: bool = False
-    update: UpdateStatus | None = None

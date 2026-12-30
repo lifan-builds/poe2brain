@@ -1,9 +1,8 @@
-# Knowledge and campaign
+# Knowledge, meta & discovery
 
-Ask for the realm once. After the player chooses, pass `{"action":"call","module":"knowledge","tool":"poe2_init","args":{"realm":"cn"}}` or use `international`. Check `poe2_status` for readiness. Prefer `names_zh` on cn and `names_i18n` for ru, ko and ja.
+Check `poe2_status` for bundled SQLite readiness, patch version, realm (`international` / `cn`), and companion status (`Path-of-Agents/pob4agents`). Prefer `names_zh` on `cn` and `names_i18n` for `ru`, `ko`, and `ja`.
 
-- Start with direct `poe2_search_knowledge`. Batch up to 12 `queries`. For a community extract use `source="wiki"` with one query and cite the URL and revision separately from synced data. For dated changes use `patch_feed=true` and `since="YYYY-MM-DD"`.
-- Use `poe2_explain_mechanic` with a single `topic` or up to 12 `topics` for keystones, Warband choices, Conquerors factions, castles and troops. Check synced text before applying an older rule.
-- Resolve exact names with `poe2_inspect_gem`, `poe2_inspect_base`, `poe2_inspect_unique` and `poe2_inspect_augment`. Before issuing pre-league or Day-0 Softcore Trade starter conclusions, run `poe2_scan_sleepers` (`poe2 wiki sleepers --json`) to score patch-delta multiplicative conversions (`increased → more`, `faster → more rapidly`, resource/heat cuts, added `Overflow`) × `skill_mechanics` × gem alt-quality × accessible enabler uniques and 2-skill ground/ailment combos. List classes with `poe2_inspect_ascendancy` before comparing choices. Use `poe2_meta_ladder` only for the requested league and inspect `lv90_to_all_ratio` (`90+/All`) for Softcore Trade endgame climb velocity.
-- For a route use `poe2_search_knowledge(campaign=true, act=1)`. For progress pass pasted `client_log` and `class_name`. Check quest rewards separately from build assumptions.
-- Build a vendor regex with `poe2_regex` or `poe2 wiki regex --from-build --slot main --equip-slot Boots`. Hazard avoidance is opt-in. For Atlas paths use `poe2_tablet_plan(mode="atlas", mechanics=["Breach"], points=6)`. Use `poe2_relic_plan` for Sekhemas.
+- Start with `poe2_search_knowledge(query=..., category=...)` across `gems`, `uniques`, `passives`, `keywords`, `base_items`, `augments`, `mechanics`, `mods`, `runeforges`, or `all`. Batch up to 12 `queries` or pass `source="wiki"` for a community extract (cite URL separately from synced data), or `patch_feed=true` with `since="YYYY-MM-DD"`.
+- Use `poe2_meta_ladder` for the requested league and inspect `lv90_to_all_ratio` (`90+/All`) for Softcore Trade endgame climb velocity.
+- Use `poe2_discover_combos(mode="combos")` for MIG M1–M5 multi-entity combo discovery or `mode="structural"` for structural SQLite detectors (always offline, deterministic, zero LuaJIT required).
+- For regexes, tablets, or relics via CLI, use `poe2 wiki regex`, `poe2 wiki tablet`, and `poe2 wiki relic`.

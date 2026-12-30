@@ -109,7 +109,6 @@ from poe2brain.trade.price_snapshot import _read_json, load_offline_market_paylo
 
 if TYPE_CHECKING:
     from poe2brain.filters.cn_very_strict import LiveFilterResult
-    from poe2brain.pob.service import BuildService
     from poe2brain.trade.economy import EconomyService
 
 
@@ -120,7 +119,7 @@ class FilterGenerator:
         self,
         *,
         economy_service: EconomyService | None = None,
-        build_service: BuildService | None = None,
+        build_service: Any | None = None,
         index: FilterGamedataIndex | None = None,
     ) -> None:
         self.economy_service = economy_service

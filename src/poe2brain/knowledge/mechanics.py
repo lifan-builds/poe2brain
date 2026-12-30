@@ -959,14 +959,19 @@ class _ProbeContext:
     @property
     def has_native_1_0_data(self) -> bool:
         """True once upstream PoB2 ships 1.0 `.datc64`/formula data (not just TreeData/1_0)."""
-        from poe2brain.pob.bridge import has_native_pob2_1_0_data
-
         if self.pob2_dir is None:
             return False
         src_dir = self.pob2_dir / "src"
         if not src_dir.is_dir():
             src_dir = self.pob2_dir / "PathOfBuilding-PoE2" / "src"
-        return has_native_pob2_1_0_data(src_dir)
+        if not src_dir.is_dir():
+            return False
+        manifest = src_dir / "manifest.xml"
+        if manifest.is_file():
+            text = manifest.read_text(encoding="utf-8", errors="ignore")
+            if 'number="1.' in text or 'version="1.' in text:
+                return True
+        return False
 
     @property
     def charm_limit_cap(self) -> int | None:

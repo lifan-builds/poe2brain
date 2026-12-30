@@ -7,8 +7,8 @@ startCommand:
       profile:
         type: string
         enum: ["full", "core"]
-        default: "core"
-        description: Optional MCP tool profile ('full' for all tools, or 'core' for five direct tools and poe2_module)
+        default: "full"
+        description: Optional MCP tool profile ('full' or 'core' — both expose the 14 companion tools)
   commandFunction: |-
     (config) => ({
       command: "poe2brain-mcp",

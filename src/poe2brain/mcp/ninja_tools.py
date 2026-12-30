@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
-from poe2brain.config import DEFAULT_LEAGUE
-from poe2brain.knowledge.zh_aliases import BuildLanguage
+from poe2brain.config import DEFAULT_LEAGUE, BuildLanguage
 from poe2brain.mcp import common
-from poe2brain.mcp.core_tools import poe2_ninja_search as poe2_ninja_search
+
+
+def _project_ninja_character(payload: dict[str, Any], *, full: bool = False) -> dict[str, Any]:
+    """Return a compact character summary by default, keeping full XML/PoB code on request."""
+    if full:
+        return payload
+    out = dict(payload)
+    pob_code = out.get("pob_code")
+    if isinstance(pob_code, str) and len(pob_code) > 256:
+        out["pob_code_length"] = len(pob_code)
+        out["pob_code_preview"] = pob_code[:64] + "..."
+        out.pop("pob_code", None)
+    return out
 
 
 def execute_ninja_sync(
@@ -103,8 +114,6 @@ def execute_ninja_character(
     force_refresh: bool = False,
     full: bool = False,
 ) -> dict[str, Any]:
-    from poe2brain.pob.slim import project_ninja_character
-
     ninja_svc = common.get_ninja_service()
     if probe_timeline:
         timeline = ninja_svc.probe_character_timeline(
@@ -125,12 +134,7 @@ def execute_ninja_character(
         audit=audit,
         force_refresh=force_refresh,
     )
-    out = imp.model_dump(mode="json")
-    if imp.loaded_into_pob and imp.pob_slot:
-        b_svc = ninja_svc._ensure_build_service()
-        snap = common.save_pob_slot_snapshot(b_svc, imp.pob_slot, new_build=True)
-        out["snapshot_path"] = str(snap)
-    return project_ninja_character(out, full=full)
+    return _project_ninja_character(imp.model_dump(mode="json"), full=full)
 
 
 def poe2_ninja_snapshots(
@@ -138,9 +142,55 @@ def poe2_ninja_snapshots(
     force_refresh: bool = False,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
-    """Live ladder snapshots."""
+    """Live poe.ninja ladder snapshots across SC/HC/SSF/HCSSF."""
     return common._safe_tool_call(
         lambda: execute_ninja_snapshots(league=league, force_refresh=force_refresh or bypass_cache)
+    )
+
+
+def poe2_ninja_search(
+    league: str = DEFAULT_LEAGUE,
+    preset: Literal["sleeper", "zoom_mapper", "league_start", "boss_killer", "hc_tank"]
+    | None = None,
+    class_name: str | None = None,
+    ascendancy: str | None = None,
+    skill: str | None = None,
+    support_gem: str | None = None,
+    unique_item: str | None = None,
+    exclude_uniques: list[str] | str | None = None,
+    max_uniques: int | None = None,
+    keystone: str | None = None,
+    weapon_type: str | None = None,
+    min_dps: float | None = None,
+    min_ehp: float | None = None,
+    sort_by: Literal["dps", "ehp", "level", "es", "life", "sleeper", "mobility"] | None = None,
+    ssf_viable_first: bool = False,
+    limit: int = 15,
+    refresh_live_top: int = 0,
+    include_pob_code: bool = False,
+) -> dict[str, Any]:
+    """Search poe.ninja builds by class, skill, support, unique or keystone. Use ! to exclude."""
+    return common._safe_tool_call(
+        lambda: execute_ninja_search(
+            league=league,
+            preset=preset,
+            class_name=class_name,
+            ascendancy=ascendancy,
+            skill=skill,
+            support_gem=support_gem,
+            unique_item=unique_item,
+            exclude_uniques=exclude_uniques,
+            max_uniques=max_uniques,
+            keystone=keystone,
+            weapon_type=weapon_type,
+            min_dps=min_dps,
+            min_ehp=min_ehp,
+            sort_by=sort_by,
+            ssf_viable_first=ssf_viable_first,
+            limit=limit,
+            refresh_live_top=refresh_live_top,
+            include_pob_code=include_pob_code,
+        )
     )
 
 
@@ -150,16 +200,13 @@ def poe2_ninja_character(
     league: str = DEFAULT_LEAGUE,
     timemachine: str | None = None,
     probe_timeline: bool = False,
-    load_into_pob: bool = False,
-    slot: str = "main",
-    audit: bool = False,
     force_refresh: bool = False,
     full: bool = False,
     lang: BuildLanguage | None = None,
     open_browser: bool = False,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
-    """Import character or build URL. Optionally probe timeline."""
+    """Fetch a poe.ninja character or build URL, or probe its time-machine timeline."""
     return common._safe_tool_call(
         lambda: execute_ninja_character(
             account_or_url=account_or_url,
@@ -167,9 +214,6 @@ def poe2_ninja_character(
             league=league,
             timemachine=timemachine,
             probe_timeline=probe_timeline,
-            load_into_pob=load_into_pob,
-            slot=slot,
-            audit=audit,
             force_refresh=force_refresh or bypass_cache,
             full=full,
         ),

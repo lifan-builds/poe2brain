@@ -2,16 +2,11 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
-import base64
-import gzip
-import json
 import os
 import shutil
 import tempfile
-import zlib
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from pathlib import Path
-from types import MappingProxyType
 
 import pytest
 
@@ -25,7 +20,7 @@ if not any(os.getenv(key) == "1" for key in ("POE2BRAIN_RUN_LIVE_TESTS", "POE2_L
         proxy = f"{scheme}_proxy"
         os.environ[proxy] = os.environ[proxy.upper()] = "http://127.0.0.1:1"
     os.environ["no_proxy"] = os.environ["NO_PROXY"] = "localhost,127.0.0.1,::1"
-# Deterministic crafting prices: pin a frozen market snapshot instead of live/cached quotes.
+# Deterministic market prices: pin a frozen market snapshot instead of live/cached quotes.
 os.environ.setdefault(
     "POE2BRAIN_PRICE_SNAPSHOT", str(Path(__file__).parent / "fixtures" / "price_snapshot.json")
 )
@@ -37,21 +32,12 @@ from poe2brain.config import (
     CN_FILTER_DIR_HELP,
     GameRealm,
     get_game_realm,
-    get_pob2_dir,
-    get_pob2_paths,
 )
 from poe2brain.mcp import common
-from poe2brain.pob import BuildService, Pob2Bridge, Pob2SocketDaemon
-from poe2brain.pob.bridge import _close_live_bridges, close_default_pob2_bridge
-from poe2brain.pob.daemon import _close_live_daemons
-from poe2brain.pob.service import _close_default_build_service
 
-# Isolate mutable per-worker cache state under pytest-xdist while sharing the
-# bootstrapped PoB2 runtime (read-only during tests).
+# Isolate mutable per-worker cache state under pytest-xdist.
 _XDIST_CACHE_DIR: Path | None = None
 if os.environ.get("PYTEST_XDIST_WORKER") and not os.environ.get("POE2BRAIN_CACHE_DIR"):
-    if not os.environ.get("POE2BRAIN_POB2_DIR"):
-        os.environ["POE2BRAIN_POB2_DIR"] = str(get_pob2_dir())
     _XDIST_CACHE_DIR = Path(
         tempfile.mkdtemp(prefix=f"poe2brain-{os.environ['PYTEST_XDIST_WORKER']}-")
     )
@@ -122,87 +108,12 @@ def _guard_real_poe2_filter_dir(
     yield guarded_dir
 
 
-@pytest.fixture(autouse=True)
-def _isolate_telemetry_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Redirect local telemetry logs into tmp_path so pytest never pollutes ~/.poe2brain/logs."""
-    log_dir = tmp_path / "_poe2_telemetry_logs"
-    monkeypatch.setenv("POE2BRAIN_LOG_DIR", str(log_dir))
-    return log_dir
-
-
-@pytest.fixture(scope="session")
-def sample_build_codes() -> Mapping[str, str]:
-    path = Path(__file__).parent / "fixtures" / "sample_builds.json.gz"
-    with gzip.open(path, "rt", encoding="utf-8") as fh:
-        rows = json.load(fh)["builds"]
-    return MappingProxyType({row["fixture_id"]: row["pob_code"] for row in rows})
-
-
-@pytest.fixture(scope="session")
-def unclaimed_campaign_code() -> str:
-    """PoB2 enables missing fixed inputs by default. Ninja exports explicitly disable them."""
-    from poe2brain.i18n.catalog import get_locale_catalog
-
-    inputs = "".join(
-        f'<Input name="{q["var"]}" boolean="false"/>'
-        for q in get_locale_catalog().quests
-        if q["kind"] == "permanent_stat"
-    )
-    xml = f"""<PathOfBuilding2>
-        <Build level="90" characterLevelAutoMode="false" targetVersion="0_1" mainSocketGroup="1"/>
-        <Skills><SkillSet id="1"><Skill enabled="true">
-            <Gem nameSpec="Spark" level="1" quality="0" enabled="true"/>
-        </Skill></SkillSet></Skills>
-        <Config activeConfigSet="1"><ConfigSet id="1">{inputs}</ConfigSet></Config>
-    </PathOfBuilding2>"""
-    return base64.urlsafe_b64encode(zlib.compress(xml.encode())).decode()
-
-
-@pytest.fixture
-def private_pob_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[BuildService]:
-    """Run against an already prepared local engine, independent of any shared daemon."""
-    paths = get_pob2_paths()
-    if not paths.is_ready or not (paths.src_dir / "Data" / "Gems.lua").is_file():
-        pytest.skip("Prepared local PoB2 runtime not present")
-    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(paths.root_dir))
-    monkeypatch.setenv("POE2BRAIN_CACHE_DIR", str(tmp_path / "cache"))
-    with BuildService(
-        bridge=Pob2Bridge(use_daemon=False, auto_bootstrap=False), owns_bridge=True
-    ) as svc:
-        yield svc
-
-
-@pytest.fixture(scope="session")
-def pob_daemon_socket() -> Iterator[Path]:
-    """Share one warm local Unix-socket PoB2 LuaJIT daemon across cross-process tests."""
-    with Pob2SocketDaemon(lazy=True) as daemon:
-        yield daemon.socket_path
-
-
-@pytest.fixture(scope="session")
-def shared_pob_service(pob_daemon_socket: Path) -> Iterator[BuildService]:
-    """Session-wide BuildService connected to the shared warm PoB2 daemon."""
-    with BuildService(
-        bridge=Pob2Bridge(socket_path=pob_daemon_socket), owns_bridge=True
-    ) as svc:
-        yield svc
-
-
-@pytest.fixture(scope="session")
-def build_service(shared_pob_service: BuildService) -> BuildService:
-    return shared_pob_service
-
-
 @pytest.fixture(scope="session", autouse=True)
-def _reap_all_pob2_processes_at_session_end() -> Iterator[None]:
-    """Ensure zero LuaJIT processes remain running when pytest finishes."""
+def _cleanup_services_at_session_end() -> Iterator[None]:
+    """Close shared service singletons and clean xdist cache dirs at session end."""
     try:
         yield
     finally:
         common.close_services()
-        _close_default_build_service()
-        close_default_pob2_bridge()
-        _close_live_daemons()
-        _close_live_bridges()
         if _XDIST_CACHE_DIR is not None:
             shutil.rmtree(_XDIST_CACHE_DIR, ignore_errors=True)

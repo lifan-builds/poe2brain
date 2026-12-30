@@ -14,8 +14,9 @@ import httpx
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH, POENINJA_POE2_BASE_URL
 from poe2brain.http import BrowserVerificationRequired, get_cached_json
-from poe2brain.models.builds import CharacterTimelinePoint, CharacterTimelineReport
 from poe2brain.models.ninja import (
+    CharacterTimelinePoint,
+    CharacterTimelineReport,
     NinjaCharacterImport,
     NinjaClassStatistic,
     NinjaSnapshotInfo,
@@ -849,37 +850,11 @@ def resolve_multi_site_pob_url(
     force_refresh: bool = False,
     notes: list[str],
 ) -> tuple[ShareSourceKind, str, str, str | None, str | None] | None:
-    """Resolve WeGame, poe.ninja/pob, CN export, PoE2DB, Maxroll, pobb.in, and Pastebin URLs.
+    """Resolve poe.ninja/pob, PoE2DB, Maxroll, pobb.in, and Pastebin URLs.
 
     Returns `(source_kind, resolved_url, pob_code, resolved_acct, resolved_char)` or `None`
     if `raw_input` is not a recognized share URL.
     """
-    from poe2brain.pob.cn import (
-        cn_export_name,
-        cn_export_url,
-        fetch_wegame_bundle,
-        read_cn_export_code,
-        wegame_bundle_to_pob2_code,
-        wegame_share_code,
-    )
-
-    wg_code = wegame_share_code(raw_input)
-    if wg_code:
-        resolved_url = f"https://www.wegame.com.cn/helper/poe2/#/share/{wg_code}"
-        bundle = fetch_wegame_bundle(
-            wg_code,
-            http_client=svc.http_client,
-            force_refresh=force_refresh,
-        )
-        role_obj = (
-            ((bundle.get("roleInfo") or {}).get("role") or {})
-            if isinstance(bundle.get("roleInfo"), Mapping)
-            else {}
-        )
-        resolved_acct = str(role_obj.get("account_name") or "") or None
-        pob_code, resolved_char = wegame_bundle_to_pob2_code(bundle, notes=notes)
-        return ("wegame_share", resolved_url, pob_code, resolved_acct, resolved_char)
-
     m_ninja_share = _NINJA_POB_SHARE_RE.match(clean_url_no_qs)
     if m_ninja_share:
         paste_id = m_ninja_share.group(1)
@@ -890,18 +865,6 @@ def resolve_multi_site_pob_url(
             force_refresh=force_refresh,
         )
         return ("poeninja_share_pob", resolved_url, pob_code, None, None)
-
-    cn_name = cn_export_name(raw_input) if parsed_url else None
-    if cn_name:
-        resolved_url = cn_export_url(cn_name)
-        page = svc._cached_get_text(
-            resolved_url,
-            pace_on_miss=False,
-            browser_url=resolved_url,
-            force_refresh=force_refresh,
-        )
-        pob_code = read_cn_export_code(page, notes=notes)
-        return ("poe2db_pob", resolved_url, pob_code, None, cn_name)
 
     m_poe2db = _POE2DB_POB_RE.match(clean_url_no_qs)
     if m_poe2db:
@@ -951,19 +914,6 @@ def resolve_multi_site_pob_url(
         )
         return ("pastebin_pob", resolved_url, pob_code, None, None)
 
-    from poe2brain.pob.guide_importers import import_guide_url, is_supported_guide_url
-
-    if is_supported_guide_url(raw_input):
-        guide_res = import_guide_url(raw_input, http_client=svc.http_client)
-        notes.extend(guide_res.notes)
-        return (
-            guide_res.source_kind,
-            guide_res.resolved_url,
-            guide_res.pob_code,
-            None,
-            guide_res.build_name,
-        )
-
     return None
 
 
@@ -991,7 +941,6 @@ def fetch_character(
     raw_input = account_or_url.strip()
     if not raw_input:
         raise ValueError("account_or_url cannot be empty")
-    from poe2brain.pob.cn import wegame_share_code
 
     svc._assert_not_protected_url(raw_input)
 
@@ -1017,11 +966,10 @@ def fetch_character(
         if tm_vals and tm_vals[0].strip():
             resolved_tm = tm_vals[0].strip()
 
-    wg_code = wegame_share_code(raw_input)
     m_char = _NINJA_CHAR_URL_RE.match(clean_url_no_qs)
     m_prof = _NINJA_PROFILE_URL_RE.match(clean_url_no_qs) if not m_char else None
 
-    if not wg_code and (m_char or m_prof or "://" not in raw_input):
+    if m_char or m_prof or "://" not in raw_input:
         resolved_acct, resolved_char, league_hint, _ = svc._parse_character_target(
             raw_input, character, default_league=league
         )
@@ -1204,16 +1152,10 @@ def fetch_character(
     used_slot: str | None = None
 
     if load_into_pob or audit:
-        b_svc = svc._ensure_build_service()
-        build_label = resolved_char or insp.ascendancy_name or insp.class_name
-        pob_stats = b_svc.load_build(xml_text, slot=slot, name=build_label)
-        insp.select_main_skill(pob_stats.main_skill, pob_stats.calculated_skill_group)
-        if not insp.main_skill:
-            notes.append("No exported attack or spell group had positive skill DPS in PoB2.")
-        loaded = True
-        used_slot = slot
-        if audit:
-            dewatered_audit = b_svc.audit_build(slot=slot)
+        notes.append(
+            "Headless PoB2 calculation and auditing are provided by the companion "
+            "Path-of-Agents/pob4agents server; pass the returned pob_code there."
+        )
 
     if (
         svc.corpus_path is None

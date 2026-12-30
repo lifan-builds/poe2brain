@@ -11,7 +11,6 @@ import sys
 import pytest
 
 from poe2brain.config import BUNDLED_DATA_DIR, REPO_ROOT, get_gamedata_db_path
-from poe2brain.crafting.pool_catalog import PoolCatalog
 from poe2brain.filters.grammar import (
     REMOVED_1_0_ITEMS,
     RENAMED_1_0_BASETYPES,
@@ -173,15 +172,22 @@ def test_sqlite_gamedata_and_metadata_id_integration(ks: KnowledgeService) -> No
         assert b.item_class == expected_class, f"{nm}: {b.item_class} != {expected_class}"
 
     # Remaining 12 Conquerors currencies wired into crafting_levers
-    catalog = PoolCatalog(get_gamedata_db_path())
+    con = sqlite3.connect(f"file:{get_gamedata_db_path()}?mode=ro", uri=True)
     try:
-        assert catalog.resolve_lever("Sanguine Iron").category == "forgemark"
-        assert catalog.resolve_lever("Sovereign Iron").category == "forgemark"
-        assert catalog.resolve_lever("Bloodvial of Sevira").category == "bloodmark"
-        assert catalog.resolve_lever("Mark of Silas").category == "currency"
-        assert catalog.resolve_lever("Raw Bloodstone").category == "forgemark"
+        levers = dict(
+            con.execute(
+                "SELECT name, category FROM crafting_levers "
+                "WHERE name IN ('Sanguine Iron', 'Sovereign Iron', 'Bloodvial of Sevira', "
+                "'Mark of Silas', 'Raw Bloodstone')"
+            ).fetchall()
+        )
     finally:
-        catalog.close()
+        con.close()
+    assert levers["Sanguine Iron"] == "forgemark"
+    assert levers["Sovereign Iron"] == "forgemark"
+    assert levers["Bloodvial of Sevira"] == "bloodmark"
+    assert levers["Mark of Silas"] == "currency"
+    assert levers["Raw Bloodstone"] == "forgemark"
 
     # Official 1.0.0 Augments (11 Legacy + Soul Core of Vizoma + renames)
     for aug_name in (

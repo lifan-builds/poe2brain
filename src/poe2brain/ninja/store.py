@@ -21,8 +21,8 @@ import httpx
 
 from poe2brain.config import DEFAULT_LEAGUE, POE2_PATCH, GameRealm, get_game_realm
 from poe2brain.http import Poe2HttpClient
+from poe2brain.http import candidate_github_urls as _candidate_github_urls
 from poe2brain.models.ninja import BuildIndexSyncReport
-from poe2brain.pob.bootstrap import _candidate_github_urls
 
 DEFAULT_BUILD_INDEX_SYNC_TTL_SECONDS: float = 43200.0  # 12 hours
 

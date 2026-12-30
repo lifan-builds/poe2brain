@@ -24,6 +24,7 @@ from poe2brain.filters.preview import (
     resolve_preview_path,
 )
 from poe2brain.mcp import common
+from poe2brain.models.common import write_atomic
 from poe2brain.models.filters import (
     BuildFilterContext,
     SoundPackManifest,
@@ -32,7 +33,6 @@ from poe2brain.models.filters import (
     StrictnessTier,
     VisualThemeSpec,
 )
-from poe2brain.pob.slot_state import write_atomic
 from poe2brain.trade.price_snapshot import INTERNATIONAL_PROXY
 
 _NEVERSINK_STRICTNESS_ALIASES: dict[str, StrictnessTier] = {
@@ -138,9 +138,9 @@ def _resolve_visual_theme(
 
 
 def _try_decode_pob_source_to_xml_fast(raw_source: str) -> str | None:
-    """Resolve a PoB2 code, XML string, file path, or remote URL to XML without booting LuaJIT."""
+    """Resolve a PoB2 code, XML string, file path, or remote URL to XML without LuaJIT."""
+    from poe2brain.filters.coop import build_input_file
     from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml
-    from poe2brain.pob.local_sync import build_input_file
 
     trimmed = raw_source.strip()
     if not trimmed or trimmed.startswith("{"):
@@ -169,34 +169,18 @@ def _try_decode_pob_source_to_xml_fast(raw_source: str) -> str | None:
 
 
 def _extract_slot_filter_context_fast(s_name: str) -> BuildFilterContext:
-    """Extract BuildFilterContext for a persisted slot without booting LuaJIT when possible."""
-    from poe2brain.filters.coop import (
-        extract_build_filter_context,
-        extract_build_filter_context_from_xml,
-    )
+    """Extract BuildFilterContext from a persisted XML snapshot without LuaJIT."""
+    from poe2brain.config import get_pob_slot_snapshot_path
+    from poe2brain.filters.coop import extract_build_filter_context_from_xml
 
-    snap_path = common.get_pob_slot_snapshot_path(s_name)
+    snap_path = get_pob_slot_snapshot_path(s_name)
     if snap_path.is_file():
-        if snap_path.with_suffix(".source.json").is_file():
-            common.ensure_pob_slot_loaded(common.get_build_service(), s_name)
         xml_text = snap_path.read_text(encoding="utf-8")
-        if "<PlayerStat" in xml_text:
-            return extract_build_filter_context_from_xml(xml_text)
-
-    if common._BUILD_SVC is not None and (
-        common._BUILD_SVC.bridge.is_running or common._BUILD_SVC.bridge.is_hibernated
-    ):
-        common.ensure_pob_slot_loaded(common._BUILD_SVC, slot=s_name, require_existing=True)
-        return extract_build_filter_context(common._BUILD_SVC, slot=s_name)
-
-    if snap_path.is_file():
-        b_svc = common.get_build_service()
-        common.ensure_pob_slot_loaded(b_svc, slot=s_name, require_existing=True)
-        return extract_build_filter_context(b_svc, slot=s_name)
+        return extract_build_filter_context_from_xml(xml_text)
 
     raise ValueError(
-        f"No PoB2 build loaded in slot {s_name!r}. "
-        f"Load one first via poe2_pob_load / 'poe2 pob load <code_url_or_file> --slot {s_name}'."
+        f"No saved PoB2 XML snapshot found in slot {s_name!r}. "
+        "Pass pob=<share_code_or_xml_file> or pob='archetype:<name>' directly."
     )
 
 
@@ -206,9 +190,10 @@ def _resolve_build_filter_context(
     slot: str | None,
     slots: Sequence[str] | str | None = None,
 ) -> tuple[BuildFilterContext | None, tuple[Path, str] | None]:
+    from poe2brain.config import get_pob_slot_snapshot_path
     from poe2brain.filters.coop import (
-        extract_build_filter_context,
         extract_build_filter_context_from_xml,
+        get_archetype_filter_context,
         merge_build_filter_contexts,
     )
 
@@ -221,20 +206,16 @@ def _resolve_build_filter_context(
         profile = pob.strip().startswith("archetype:")
         fast_xml = None if profile else _try_decode_pob_source_to_xml_fast(pob.strip())
         if profile:
-            from poe2brain.filters.coop import get_archetype_filter_context
-
             contexts.append(get_archetype_filter_context(pob.strip().removeprefix("archetype:")))
-        elif fast_xml is not None and "<PlayerStat" in fast_xml:
+        elif fast_xml is not None:
             contexts.append(extract_build_filter_context_from_xml(fast_xml))
         else:
-            b_svc = common.get_build_service()
-            with b_svc.ephemeral_slot("filter") as scratch:
-                b_svc.load_build(pob.strip(), slot=scratch)
-                contexts.append(extract_build_filter_context(b_svc, slot=scratch))
-                if target_slot:
-                    fast_xml = b_svc.export_build(slot=scratch, fmt="xml")
+            raise ValueError(
+                "Could not decode PoB2 share code, XML, or URL for filter tailoring. "
+                "Pass a PoB2 share code, XML file, poe.ninja URL, or archetype:<name>."
+            )
         if target_slot and fast_xml:
-            new_slot = (common.get_pob_slot_snapshot_path(target_slot), fast_xml)
+            new_slot = (get_pob_slot_snapshot_path(target_slot), fast_xml)
         for s_name in extra_slots:
             if s_name == target_slot:
                 continue

@@ -30,21 +30,58 @@ from poe2brain.models.common import AffixSide, Poe2Model, SaleType, StatRollRang
 from poe2brain.models.items import ItemRarity, ItemRequirements, ModDomain, ParsedItem, ParsedMod
 from poe2brain.models.trade import PriceCheckResult, PriceDistribution, TradeListing
 from poe2brain.trade.economy import EconomyService
-from poe2brain.trade.item_parser import (
-    BASE_SKILL_LINES,
-    extract_granted_skill_lines,
-    extract_socketed_rune_names,
-    strip_wiki_markup,
-)
-from poe2brain.trade.ranking import (
-    budget_sort,
-    can_score_publicly,
-    eligible,
-    price_filter,
-    public_budget_body,
-    rank_listings,
-    search_budget,
-)
+
+_WIKI_MARKUP_RE = re.compile(r"\[(?:[^|\]]*\|)?([^\]]+)\]")
+BASE_SKILL_LINES: frozenset[str] = frozenset()
+
+
+def strip_wiki_markup(text: str) -> str:
+    return _WIKI_MARKUP_RE.sub(r"\1", text)
+
+
+def extract_granted_skill_lines(item_obj: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for skill in item_obj.get("grantedSkills") or []:
+        if isinstance(skill, str) and skill.strip():
+            lines.append(strip_wiki_markup(skill).strip())
+        elif isinstance(skill, Mapping):
+            values = skill.get("values") or []
+            if values and values[0]:
+                name = strip_wiki_markup(str(skill.get("name") or "Grants Skill")).removesuffix(":")
+                value = strip_wiki_markup(str(values[0][0]))
+                lines.append(f"{name}: {value}")
+            else:
+                name = strip_wiki_markup(str(skill.get("name") or "")).strip()
+                if name:
+                    lines.append(name)
+    return lines
+
+
+def extract_socketed_rune_names(
+    item_obj: Mapping[str, Any], fallback_sockets: int = 0
+) -> tuple[int, list[str]]:
+    sockets = item_obj.get("sockets") or []
+    raw_to_rune_pos: dict[int, int] = {}
+    if isinstance(sockets, Sequence):
+        for raw_idx, sock in enumerate(sockets):
+            if isinstance(sock, Mapping) and sock.get("type") in ("rune", "augment", None):
+                raw_to_rune_pos[raw_idx] = len(raw_to_rune_pos)
+    base_count = fallback_sockets or len(raw_to_rune_pos)
+    socketed = item_obj.get("socketedItems")
+    if not isinstance(socketed, Sequence) or not socketed:
+        return base_count, []
+    names: list[str] = []
+    for si in socketed:
+        if not isinstance(si, Mapping):
+            continue
+        if si.get("frameTypeId") == "Gem" or si.get("frameType") == 4:
+            continue
+        label = strip_wiki_markup(
+            str(si.get("baseType") or si.get("typeLine") or si.get("name") or "")
+        ).strip()
+        if label:
+            names.append(label)
+    return max(base_count, len(names)), names
 
 DEFAULT_TRADE2_STATIC_TTL_SECONDS: float = 14400.0  # 4 hours
 TRADE2_MAX_FETCH_BATCH: int = 10
@@ -740,7 +777,7 @@ class Trade2Client:
                 sort = raw.get("sort")
         else:
             inner_query = deepcopy(raw)
-        resolved_sort = dict(sort) if sort is not None else budget_sort(inner_query)
+        resolved_sort = dict(sort) if sort is not None else {"price": "asc"}
 
         inner_query = with_trade_status(
             inner_query, status_option=status_option, securable_only=securable_only
@@ -766,8 +803,6 @@ class Trade2Client:
             securable_only=securable_only,
             sort=sort,
         )
-        if can_score_publicly(body):
-            body = public_budget_body(body)
         league = normalize_league_name(league)
         url = f"{self.base_url}/search/poe2/{quote(league, safe='')}"
         resp = self.http_client.post_json(url, json_body=body)
@@ -797,8 +832,6 @@ class Trade2Client:
             securable_only=securable_only,
             sort=sort,
         )
-        if can_score_publicly(body):
-            body = public_budget_body(body)
         league = normalize_league_name(league)
         url = f"{self.base_url}/search/poe2/{quote(league, safe='')}"
         resp = await self.http_client.apost_json(url, json_body=body)
@@ -1049,13 +1082,8 @@ class Trade2Client:
             query, status_option=status_option, securable_only=securable_only, sort=sort
         )
         league = normalize_league_name(league)
-        capped = price_filter(body["query"]).get("max") is not None
-        if can_score_publicly(body):
-            search_res, _ = search_budget(self, body, league=league, securable_only=securable_only)
-        else:
-            search_res = self.search(body, league=league)
+        search_res = self.search(body, league=league)
 
-        # Price distributions remain seller-deduplicated. Upgrade rankings use individual asks.
         fetch_cap = max(limit, 10) if limit is not None else max_fetch
         if not search_res.result:
             return summarize_price_check(
@@ -1073,20 +1101,9 @@ class Trade2Client:
             max_items=fetch_cap,
             browser_url=search_res.trade_url,
         )
-        listings = [
-            row
-            for row in self.parse_listings(raw_fetched, league=league, currency_rates=rates_map)
-            if eligible(row, body["query"])
-        ]
+        listings = self.parse_listings(raw_fetched, league=league, currency_rates=rates_map)
         ranked = None
         priced = listings
-        if can_score_publicly(body) or (capped and "price" not in body["sort"]):
-            ranked = rank_listings(listings, raw_fetched, body)
-            # A budget search adds a single soft preference for ranking only.
-            # Independent sums constrain the actual pool of comparable offers.
-            if sum(g["type"] == "weight" for g in body["query"]["stats"]) > 1:
-                valid_ids = {row.listing_id for row in ranked}
-                priced = [row for row in listings if row.listing_id in valid_ids]
         report = summarize_price_check(
             priced,
             league=league,

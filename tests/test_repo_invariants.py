@@ -14,10 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src" / "poe2brain"
 ALLOWED_RAW_HTTPX_MODULES = {
     "http.py",
-    "pob/bootstrap.py",
-    "pob/oauth.py",
     "setup/doctor.py",
-    "setup/updater.py",
 }
 
 
@@ -96,36 +93,12 @@ def test_no_runtime_cache_or_promotion_files_tracked() -> None:
         assert Path(path).name != "builds.sqlite", f"Tracked runtime cache: {path}"
 
 
-def test_crafting_solvers_derive_currency_and_omen_behaviour_from_mechanics() -> None:
-    """Solvers must query `crafting/mechanics.py` rules, never hard-code item names."""
-    solver_modules = [
-        SRC_ROOT / "crafting" / "pool.py",
-        SRC_ROOT / "crafting" / "mdp_solver.py",
-        SRC_ROOT / "crafting" / "auto_target.py",
-        SRC_ROOT / "crafting" / "profit.py",
-        SRC_ROOT / "cli" / "_fast_craft.py",
-        SRC_ROOT / "cli" / "craft_cmds.py",
-        SRC_ROOT / "mcp" / "crafting_tools.py",
-        *sorted((SRC_ROOT / "crafting" / "hypergraph").glob("*.py")),
-    ]
-    banned_prefixes = ("Omen of ", "omen_of_", "Essence of the Abyss", "altered_collarbone")
-    offenders = [
-        f"{path.relative_to(SRC_ROOT).as_posix()}:{node.lineno}: {node.value!r}"
-        for path in solver_modules
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value.startswith(banned_prefixes)
-    ]
-    assert not offenders, "\n".join(offenders)
-
-
 def test_fast_common_fallbacks_stay_synced_with_config() -> None:
     from poe2brain.cli import _fast_common
-    from poe2brain.config import POB2_PINNED_COMMIT
+    from poe2brain.config import DEFAULT_LEAGUE
 
-    assert _fast_common._POB2_PINNED_COMMIT_FALLBACK == POB2_PINNED_COMMIT
-    assert _fast_common._DEFAULT_LEAGUE_FALLBACK == "Conquerors of Wraeclast"
+    assert _fast_common._DEFAULT_LEAGUE_FALLBACK == DEFAULT_LEAGUE
+    assert _fast_common._COMPANION_TOOL_COUNT == 14
 
 
 def test_only_strict_legal_check_requires_both_header_lines(tmp_path: Path, monkeypatch) -> None:

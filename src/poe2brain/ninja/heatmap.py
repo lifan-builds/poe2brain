@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -22,10 +22,62 @@ from poe2brain.config import DEFAULT_LEAGUE, get_gamedata_db_path
 from poe2brain.models.common import Poe2Model
 from poe2brain.ninja.store import BuildStore, normalize_league_slug
 from poe2brain.ninja.xml_inspector import decode_pob2_code_to_xml
-from poe2brain.pob.audit_patch_rules import _POB2_1_0_REMOVED_SUPPORTS
 
-if TYPE_CHECKING:
-    from poe2brain.pob.service import BuildService
+_POB2_1_0_REMOVED_SUPPORTS: dict[str, str] = {
+    "catharsis": "deleted on login in 1.0",
+    "volatility": "deleted on login in 1.0 (Volatility buff removed globally)",
+    "armour break i": "converted to Break Endurance family in 1.0",
+    "armour break ii": "converted to Break Endurance family in 1.0",
+    "armour break iii": "converted to Break Endurance family in 1.0",
+    "cold penetration": "converted to Elemental Penetration in 1.0",
+    "fire penetration": "converted to Elemental Penetration in 1.0",
+    "fire penetration i": "converted to Elemental Penetration in 1.0",
+    "fire penetration ii": "can no longer be obtained in 1.0",
+    "lightning penetration": "converted to Elemental Penetration in 1.0",
+    "admixture": "can no longer be obtained in 1.0",
+    "alignment i": "can no longer be obtained in 1.0",
+    "alignment ii": "can no longer be obtained in 1.0",
+    "alignment iii": "can no longer be obtained in 1.0",
+    "barbs iii": "can no longer be obtained in 1.0",
+    "bleed i": "can no longer be obtained in 1.0 (generic Bleed chance purged)",
+    "bleed ii": "can no longer be obtained in 1.0 (generic Bleed chance purged)",
+    "bleed iii": "can no longer be obtained in 1.0 (generic Bleed chance purged)",
+    "bleed iv": "can no longer be obtained in 1.0 (generic Bleed chance purged)",
+    "blindside": "can no longer be obtained in 1.0",
+    "bounty ii": "can no longer be obtained in 1.0",
+    "branching fissures i": "can no longer be obtained in 1.0",
+    "branching fissures ii": "can no longer be obtained in 1.0",
+    "brutus' brain": "can no longer be obtained in 1.0",
+    "catha's brilliance": "can no longer be obtained in 1.0",
+    "commiserate": "can no longer be obtained in 1.0",
+    "crackling barrier": "can no longer be obtained in 1.0",
+    "excise": "can no longer be obtained in 1.0",
+    "execrate": "can no longer be obtained in 1.0",
+    "incision": "can no longer be obtained in 1.0",
+    "inexorable critical i": "can no longer be obtained in 1.0",
+    "inexorable critical ii": "can no longer be obtained in 1.0",
+    "overreach": "can no longer be obtained in 1.0",
+    "persistent ground iii": "can no longer be obtained in 1.0",
+    "pin ii": "can no longer be obtained in 1.0",
+    "pin iii": "can no longer be obtained in 1.0",
+    "pinpoint critical": "can no longer be obtained in 1.0",
+    "poison i": "can no longer be obtained in 1.0 (generic Poison chance purged)",
+    "poison ii": "can no longer be obtained in 1.0 (generic Poison chance purged)",
+    "poison iii": "can no longer be obtained in 1.0 (generic Poison chance purged)",
+    "practical magic ii": "can no longer be obtained in 1.0",
+    "projectile acceleration iii": "can no longer be obtained in 1.0",
+    "rapid attacks iii": (
+        "flagged unobtainable / renamed Frantic Rapid Attacks in 1.0 PN (verify at launch)"
+    ),
+    "reinforced totems i": "can no longer be obtained in 1.0",
+    "reinforced totems ii": "can no longer be obtained in 1.0",
+    "remnant potency iii": "can no longer be obtained in 1.0",
+    "rending apex": "can no longer be obtained in 1.0",
+    "syzygy": "can no longer be obtained in 1.0",
+    "upwelling i": "can no longer be obtained in 1.0",
+    "upwelling ii": "can no longer be obtained in 1.0",
+    "urgent totems iii": "can no longer be obtained in 1.0",
+}
 
 PassiveKind = Literal[
     "notable",
@@ -1766,7 +1818,7 @@ def audit_heatmap_traps(
     min_adoption_pct: float = 20.0,
     max_passives: int = 12,
     max_supports: int = 8,
-    service: BuildService | None = None,
+    service: Any | None = None,
     passive_evaluator: PassiveAbEvaluator | None = None,
     support_evaluator: SupportAbEvaluator | None = None,
     db_path: Path | None = None,
@@ -1807,190 +1859,14 @@ def audit_heatmap_traps(
     use_pob_evaluators = passive_evaluator is None and support_evaluator is None
     selected_pob_groups: dict[str, tuple[int, set[str], bool, bool]] = {}
     pob_main_skill: str | None = None
-    focused_skill_group: int | None = None
 
     try:
         if use_pob_evaluators:
-            if eff_service is None:
-                from poe2brain.pob.service import BuildService as _BuildService
-
-                eff_service = _BuildService()
-                owns_service = True
-
-            # Require a valid list_slots() active-slot read before importing into a shared bridge.
-            slot_info = eff_service.list_slots()
-            if not isinstance(slot_info, Mapping):
-                raise RuntimeError("Failed to inspect PoB2 slots before running trap audit")
-            raw_active = slot_info.get("activeSlot")
-            if isinstance(raw_active, str) and raw_active:
-                prior_active_slot = raw_active
-            existing_slots = {
-                str(entry["slot"])
-                for entry in (slot_info.get("slots") or [])
-                if isinstance(entry, Mapping) and entry.get("slot")
-            }
-            while scratch_slot in existing_slots:
-                scratch_slot = f"__heatmap_trap_{uuid.uuid4().hex[:8]}"
-
-            # Register scratch-slot cleanup BEFORE load_build so partial imports still clean up.
-            reserved_scratch_slot = True
-            base_stats = eff_service.load_build(xml_str, slot=scratch_slot)
-            baseline_dps = round(float(base_stats.effective_dps or 0.0), 2)
-            baseline_ehp = round(float(base_stats.total_ehp or 0.0), 2)
-
-            if skill_population is not None and max_supports > 0:
-                insp = eff_service.inspect_build(scratch_slot)
-                raw_groups = insp.get("skills", {}).get("socketGroups") or []
-                selected_pob_groups, pob_main_skill = _select_canonical_pob_groups(raw_groups)
-
-            def _pob_passive_eval(node_id: int) -> Mapping[str, Any]:
-                assert eff_service is not None
-                diff = eff_service.diff_passive_nodes(
-                    add_node_ids=[node_id],
-                    slot=scratch_slot,
-                    include_path=False,
-                    extra_fields=["AreaOfEffectMod"],
-                )
-                before = diff.get("before") if isinstance(diff.get("before"), Mapping) else {}
-                after = diff.get("after") if isinstance(diff.get("after"), Mapping) else {}
-                b_dps = _extract_effective_dps(
-                    before, fallback=float(baseline_dps if baseline_dps is not None else 0.0)
-                )
-                a_dps = _extract_effective_dps(after, fallback=b_dps)
-                b_ehp = (
-                    float(before["TotalEHP"])
-                    if before.get("TotalEHP") is not None
-                    else float(baseline_ehp if baseline_ehp is not None else 0.0)
-                )
-                a_ehp = (
-                    float(after["TotalEHP"])
-                    if after.get("TotalEHP") is not None
-                    else b_ehp
-                )
-                util: dict[str, float] = {}
-                for raw_key, out_key in (
-                    ("Evasion", "evasion_delta_pct"),
-                    ("EffectiveMovementSpeedMod", "movement_speed_delta_pct"),
-                    ("AreaOfEffectMod", "aoe_delta_pct"),
-                ):
-                    b_raw = before.get(raw_key)
-                    a_raw = after.get(raw_key)
-                    if b_raw is not None and a_raw is not None:
-                        b_val, a_val = float(b_raw), float(a_raw)
-                        if b_val > 0.0 and abs(a_val - b_val) > 1e-6:
-                            util[out_key] = _extract_pct_delta(b_val, a_val)
-                return {
-                    "dps_delta": round(a_dps - b_dps, 2),
-                    "dps_delta_pct": _extract_pct_delta(b_dps, a_dps),
-                    "ehp_delta": round(a_ehp - b_ehp, 2),
-                    "ehp_delta_pct": _extract_pct_delta(b_ehp, a_ehp),
-                    "utility_deltas": util,
-                }
-
-            def _pob_support_eval(
-                skill_name: str,
-                support_name: str,
-                *,
-                group_index: int | None = None,
-            ) -> Mapping[str, Any]:
-                nonlocal focused_skill_group
-                assert eff_service is not None
-                matched = selected_pob_groups.get(skill_name.lower())
-                g_idx = group_index if group_index is not None else (
-                    matched[0] if matched is not None else None
-                )
-                if g_idx is None:
-                    return {
-                        "dps_delta": 0.0,
-                        "dps_delta_pct": 0.0,
-                        "ehp_delta": 0.0,
-                        "ehp_delta_pct": 0.0,
-                    }
-                is_main = matched[2] if matched is not None else True
-                in_full_dps = matched[3] if matched is not None else False
-                measure_selected_skill = False
-                if in_full_dps:
-                    if focused_skill_group is not None:
-                        eff_service.load_build(xml_str, slot=scratch_slot)
-                        focused_skill_group = None
-                    scope_note = "measured on build EffectiveDPS"
-                elif is_main:
-                    if focused_skill_group is not None:
-                        eff_service.load_build(xml_str, slot=scratch_slot)
-                        focused_skill_group = None
-                    measure_selected_skill = True
-                    scope_note = f"measured on {skill_name} (group #{g_idx})"
-                else:
-                    if focused_skill_group != g_idx:
-                        try:
-                            eff_service.load_build(
-                                xml_str, slot=scratch_slot, skill_group=g_idx
-                            )
-                            focused_skill_group = g_idx
-                            measure_selected_skill = True
-                            scope_note = f"measured on {skill_name} (group #{g_idx})"
-                        except (OSError, RuntimeError, ValueError) as focus_exc:
-                            # Always re-establish unfocused baseline before aggregate fallback.
-                            try:
-                                eff_service.load_build(xml_str, slot=scratch_slot)
-                                focused_skill_group = None
-                            except (OSError, RuntimeError, ValueError) as restore_exc:
-                                raise RuntimeError(
-                                    f"Focus failed ({focus_exc}) and baseline restore failed "
-                                    f"({restore_exc})"
-                                ) from restore_exc
-                            measure_selected_skill = False
-                            scope_note = (
-                                "measured on aggregate build EffectiveDPS (non-FullDPS skill)"
-                            )
-                    else:
-                        measure_selected_skill = True
-                        scope_note = f"measured on {skill_name} (group #{g_idx})"
-                from poe2brain.models.builds import GemEdit
-
-                report = eff_service.what_if(
-                    slot=scratch_slot,
-                    gem_edits=[
-                        GemEdit(
-                            skill_group=g_idx,
-                            gem=support_name,
-                            op="add_support",
-                        )
-                    ],
-                )
-                if (
-                    measure_selected_skill
-                    and getattr(report, "baseline_stats", None) is not None
-                    and getattr(report, "after_stats", None) is not None
-                ):
-                    b_sk = _selected_skill_dps(report.baseline_stats)
-                    a_sk = _selected_skill_dps(report.after_stats)
-                    dps_delta = round(a_sk - b_sk, 2)
-                    dps_delta_pct = _extract_pct_delta(b_sk, a_sk)
-                else:
-                    dps_delta = round(float(report.effective_dps_delta), 2)
-                    dps_delta_pct = round(float(report.effective_dps_pct), 2)
-                return {
-                    "dps_delta": dps_delta,
-                    "dps_delta_pct": dps_delta_pct,
-                    "ehp_delta": round(float(report.total_ehp_delta), 2),
-                    "ehp_delta_pct": round(float(report.total_ehp_pct), 2),
-                    "utility_deltas": {},
-                    "scope_note": scope_note,
-                }
-
-            passive_evaluator = _pob_passive_eval
-
-            def _bound_pob_support_eval(
-                sk: str, sup: str, gidx: int | None
-            ) -> Mapping[str, Any]:
-                return _pob_support_eval(sk, sup, group_index=gidx)
-
-            pob_support_eval_bound: Callable[[str, str, int | None], Mapping[str, Any]] | None = (
-                _bound_pob_support_eval
+            raise RuntimeError(
+                "Headless PoB2 trap evaluation requires Path-of-Agents/pob4agents "
+                "or custom passive_evaluator/support_evaluator callbacks."
             )
-        else:
-            pob_support_eval_bound = None
+        pob_support_eval_bound = None
 
         # Candidate supports: select from ONE canonical group per skill so candidate detection
         # and PoB2 simulation always target the exact same skill group.

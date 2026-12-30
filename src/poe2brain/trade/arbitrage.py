@@ -311,21 +311,10 @@ class ArbitrageScanner:
             opportunities.extend(sets)
             traps.extend(warnings)
             if light_crafts:
-                from poe2brain.crafting.pool import ModPoolEngine
-                from poe2brain.trade.economy_sources import crafting_prices_ex
-                from poe2brain.trade.finishing import evaluate_light_craft
-
-                market_prices = crafting_prices_ex(snap)
-                with ModPoolEngine(db_path=self.db.db_path) as engine:
-                    for play in light_crafts:
-                        result = evaluate_light_craft(
-                            engine, self.trade2, market_prices, snap, league=league, **play
-                        )
-                        craft_receipts.append(result)
-                        if result.get("rejection"):
-                            rejected[result["rejection"]] += 1
-                        else:
-                            opportunities.append(_craft_opportunity(result, div_ex))
+                raise ValueError(
+                    "Crafting-based light_crafts arbitrage moved out of poe2brain; "
+                    "use pure_exchange, conversion, fragment, or chain arbitrage scans."
+                )
 
         eligible = []
         floor = max(min_leg_volume_div, min_volume_divine)

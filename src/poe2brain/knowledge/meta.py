@@ -1492,8 +1492,8 @@ class MetaService:
         import gzip
 
         from poe2brain.config import GameRealm, get_build_index_manifest_url, get_game_realm
+        from poe2brain.http import candidate_github_urls as _candidate_github_urls
         from poe2brain.ninja.store import normalize_league_slug
-        from poe2brain.pob.bootstrap import _candidate_github_urls
 
         slug = normalize_league_slug(base_league)
         manifest_url = get_build_index_manifest_url()

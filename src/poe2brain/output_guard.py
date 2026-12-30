@@ -556,3 +556,25 @@ def classify_error_code(
     if et == "LookupError":
         return "POE2_NOT_FOUND"
     return "POE2_INVALID_INPUT"
+
+
+DEFAULT_LARGE_PAYLOAD_THRESHOLD_BYTES: int = 16_384
+
+
+def large_payload_stderr_hint(
+    serialized: str | bytes,
+    *,
+    threshold_bytes: int = DEFAULT_LARGE_PAYLOAD_THRESHOLD_BYTES,
+    full: bool = False,
+) -> str | None:
+    """Return a single-line stderr hint when serialized JSON exceeds `threshold_bytes`."""
+    if full or threshold_bytes <= 0:
+        return None
+    byte_len = len(serialized) if isinstance(serialized, bytes) else len(serialized.encode("utf-8"))
+    if byte_len <= threshold_bytes:
+        return None
+    kb = byte_len / 1024.0
+    return (
+        f"[poe2-hint] JSON output is {kb:.1f} KB — "
+        "narrow with --fields, --compact, --json-out <file>, or pass --full to silence."
+    )

@@ -32,9 +32,8 @@ from poe2brain.config import (
     POENINJA_POE2_BASE_URL,
 )
 from poe2brain.filters.neversink import NEVERSINK_RAW_BASE_URL, STRICTNESS_TO_NEVERSINK_FILE
-from poe2brain.http import Poe2HttpClient
+from poe2brain.http import CN_GITHUB_MIRRORS, Poe2HttpClient
 from poe2brain.models.filters import StrictnessTier
-from poe2brain.setup_tools import CN_GITHUB_MIRRORS
 
 _PERMANENT_LEAGUE_NAMES: frozenset[str] = frozenset(
     {

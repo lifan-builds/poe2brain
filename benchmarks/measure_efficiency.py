@@ -81,9 +81,7 @@ def cli():
 def services():
     from poe2brain.knowledge.regex.catalog import get_mod_catalog
     from poe2brain.knowledge.service import KnowledgeService
-    from poe2brain.pob.bridge import Pob2Bridge
     from poe2brain.trade.ee2_bundle import get_default_bundle
-    from poe2brain.trade.link_builder import search_trade_stats
 
     service = KnowledgeService()
     measure("knowledge", lambda: service.search("Poison"), 20)
@@ -100,10 +98,6 @@ def services():
             print(" ".join(sql.split()), plan, file=sys.stderr)
     measure("bundle", get_default_bundle)
     measure("catalog", get_mod_catalog)
-    measure("stat", lambda: search_trade_stats("life"), 20)
-    with Pob2Bridge() as bridge:
-        print("bootSeconds", bridge.ping()["bootSeconds"])
-        measure("ping", bridge.ping, 20)
 
 
 async def mcp():

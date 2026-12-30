@@ -15,7 +15,7 @@ from poe2brain import http
 from poe2brain.cli import app
 from poe2brain.config import DEFAULT_LEAGUE
 from poe2brain.knowledge import patch_feed
-from poe2brain.mcp import common, core_tools, trade_tools
+from poe2brain.mcp import common, core_tools, knowledge_tools, trade_tools
 from poe2brain.trade.economy import EconomyService
 from poe2brain.trade.economy_sources import _build_league_snapshot
 
@@ -77,7 +77,9 @@ def test_price_history_sources_and_gaps(monkeypatch: pytest.MonkeyPatch) -> None
     )
     monkeypatch.setattr(common, "get_economy_service", lambda: svc)
     try:
-        pair = trade_tools.poe2_currency_price("Divine Orb", league="sc", history=True, days=2)
+        pair = trade_tools.poe2_market_economy(
+            query="Divine Orb", mode="history", league="sc", days=2
+        )
         assert pair["league"] == DEFAULT_LEAGUE
         assert pair["reference_rates"] == {"exalted": 1.0}
         assert pair["source"] == "poe2scout_pair_history"
@@ -88,14 +90,14 @@ def test_price_history_sources_and_gaps(monkeypatch: pytest.MonkeyPatch) -> None
         assert len(item["history"]) == 2
         assert item["history"][0] == {"timestamp": stamp, "price_exalted": 5, "quantity": None}
         assert item["history"][1]["price_exalted"] is None
-        derived = trade_tools.poe2_currency_price("chaos", history=True, days=2)
+        derived = trade_tools.poe2_market_economy(query="chaos", mode="history", days=2)
         assert derived["source"] == item["source"]
         assert derived["history"] == item["history"]
-        base = trade_tools.poe2_currency_price("Exalted Orb", history=True, days=2)
+        base = trade_tools.poe2_market_economy(query="Exalted Orb", mode="history", days=2)
         assert base["history"][0]["price_exalted"] == 1.0
         assert base["history"][1]["price_exalted"] is None
-        assert trade_tools.poe2_currency_price("divine", history=True, days=0)["error"]
-        assert trade_tools.poe2_currency_price("no such item", history=True)["error"]
+        assert trade_tools.poe2_market_economy(query="divine", mode="history", days=0)["error"]
+        assert trade_tools.poe2_market_economy(query="no such item", mode="history")["error"]
     finally:
         client.close()
 
@@ -208,7 +210,7 @@ def test_official_patch_feed_and_search(patch_api: tuple[dict, list], tmp_path: 
         }
     ]
     assert (tmp_path / "patch_feed" / "notes.sqlite").is_file()
-    alias = core_tools.poe2_search_knowledge("急冻陷阱", patch_feed=True)
+    alias = knowledge_tools.poe2_search_knowledge("急冻陷阱", patch_feed=True)
     assert alias["results"] == search["results"]
     nested = _cli("wiki", "patches", "High Velocity Rounds")
     assert nested["results"][0]["changes"] == [
@@ -226,7 +228,7 @@ def test_patch_hotfixes_since_and_version(patch_api: tuple[dict, list]) -> None:
     feed = _cli("wiki", "patches", "--since", since)
     assert [r["title"] for r in feed["results"]] == [f"1.0.0 Hotfix {n}" for n in (5, 4, 3, 2)]
     assert all(r["kind"] == "hotfix" and r["date"] == since for r in feed["results"])
-    shroud = core_tools.poe2_search_knowledge("Shroud", patch_feed=True, since=since)
+    shroud = knowledge_tools.poe2_search_knowledge("Shroud", patch_feed=True, since=since)
     assert shroud["count"] == 1
     assert shroud["results"][0] == {
         **feed["results"][1],
@@ -237,13 +239,13 @@ def test_patch_hotfixes_since_and_version(patch_api: tuple[dict, list]) -> None:
             "and cannot inflict damaging ailments."
         ],
     }
-    version = core_tools.poe2_search_knowledge("1.0.0", patch_feed=True)
+    version = knowledge_tools.poe2_search_knowledge("1.0.0", patch_feed=True)
     assert version["count"] == 6
     assert version["results"][1]["changes"] == [
         "Reduced the damage Lumerius deals with a number of his abilities in phase 2.",
         *shroud["results"][0]["changes"],
     ]
-    assert core_tools.poe2_search_knowledge(patch_feed=True, since="2026-02-30")["error"]
+    assert knowledge_tools.poe2_search_knowledge(patch_feed=True, since="2026-02-30")["error"]
     assert calls == [("listing", 0)]
 
 
@@ -266,7 +268,7 @@ def test_patch_pagination(patch_api: tuple[dict, list], empty_end: bool) -> None
                 }
             },
         }
-    result = core_tools.poe2_search_knowledge("Shroud", patch_feed=True, limit=1)
+    result = knowledge_tools.poe2_search_knowledge("Shroud", patch_feed=True, limit=1)
     assert result["count"] == 1
     assert result["results"][0]["title"] == "1.0.0 Hotfix 4"
     assert _cli("wiki", "patches", "No matching entity")["results"] == []

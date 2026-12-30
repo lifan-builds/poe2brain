@@ -1,20 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
-"""PoE2 crafting mechanics derived from GGG's own Currency and Omen descriptions.
-
-Every crafting operator and Omen effect is parsed from the `crafting_levers.description`
-text synced from the game client (e.g. "Removes a random modifier and augments a Rare item
-with a new random modifier" -> remove 1 + add 1 on Rare). Solvers consume these rules instead
-of per-item name tables, so new tiers, Omens, or reworded patches surface as parse gaps
-rather than silently stale hard-coded behaviour.
-"""
+"""Currency and Omen description parsers used by `scripts/sync_gamedata.py`."""
 
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from enum import StrEnum
@@ -45,11 +37,6 @@ class OperatorKind(StrEnum):
     DESECRATION_BONE = "desecration_bone"
 
 
-# Community observation BV16hCDzKET9 (1.0.0 HF9), independent of intended mark rules.
-FRACTURE_TRANSFER_AVAILABLE = True
-TRANSFER_WARNING = "未修复前可用 · BV16hCDzKET9 · 1.0.0 HF9 community report, hotfix risk"
-
-
 class OmenEffect(StrEnum):
     SIDE_ONLY = "side_only"
     MAXIMISE_SIDE = "maximise_side"
@@ -77,8 +64,6 @@ class LeverLike(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class CurrencyRule:
-    """What one application of a crafting currency does to an item."""
-
     kind: OperatorKind
     from_rarities: tuple[ItemRarity, ...]
     to_rarity: ItemRarity | None
@@ -101,15 +86,9 @@ class CurrencyRule:
     flux_from_types: tuple[str, ...] = ()
     flux_to_type: str | None = None
 
-    @property
-    def rerolls_all(self) -> bool:
-        return self.result_mods is not None and self.to_rarity == ItemRarity.RARE
-
 
 @dataclass(frozen=True, slots=True)
 class OmenRule:
-    """How an Omen modifies the next application of its target operator."""
-
     lever_id: str
     name: str
     target: OperatorKind
@@ -125,48 +104,6 @@ class OmenRule:
     def applies_to_classes(self, classes: Iterable[str]) -> bool:
         return not self.item_classes or any(c in self.item_classes for c in classes)
 
-    def sort_key(self) -> tuple[int, int, str]:
-        side_rank = {AffixSide.PREFIX: 0, AffixSide.SUFFIX: 1}.get(self.side, 2)  # type: ignore[arg-type]
-        effect_rank = min(_EFFECT_ORDER.index(e) for e in self.effects) if self.effects else 99
-        return (side_rank, effect_rank, self.name)
-
-
-_EFFECT_ORDER: tuple[OmenEffect, ...] = tuple(OmenEffect)
-
-# Player shorthand (normalized) -> canonical `crafting_levers.lever_id`.
-LEVER_ALIASES: dict[str, str] = {
-    "transmute": "orb_of_transmutation",
-    "transmutation": "orb_of_transmutation",
-    "greater_transmute": "greater_orb_of_transmutation",
-    "perfect_transmute": "perfect_orb_of_transmutation",
-    "augment": "orb_of_augmentation",
-    "augmentation": "orb_of_augmentation",
-    "greater_augment": "greater_orb_of_augmentation",
-    "perfect_augment": "perfect_orb_of_augmentation",
-    "regal": "regal_orb",
-    "greater_regal": "greater_regal_orb",
-    "perfect_regal": "perfect_regal_orb",
-    "exalt": "exalted_orb",
-    "exalted": "exalted_orb",
-    "greater_exalt": "greater_exalted_orb",
-    "greater_exalted": "greater_exalted_orb",
-    "perfect_exalt": "perfect_exalted_orb",
-    "perfect_exalted": "perfect_exalted_orb",
-    "chaos": "chaos_orb",
-    "greater_chaos": "greater_chaos_orb",
-    "perfect_chaos": "perfect_chaos_orb",
-    "annul": "orb_of_annulment",
-    "annulment": "orb_of_annulment",
-    "alchemy": "orb_of_alchemy",
-    "fracture": "fracturing_orb",
-    "破溃石": "fracturing_orb",
-    "fracturing": "fracturing_orb",
-    "whittling": "omen_of_whittling",
-    "sinistral_crystallisation": "omen_of_sinistral_crystallisation",
-    "dextral_crystallisation": "omen_of_dextral_crystallisation",
-    "sinistral_crystallization": "omen_of_sinistral_crystallisation",
-    "dextral_crystallization": "omen_of_dextral_crystallisation",
-}
 
 _RARITY_WORDS: dict[str, ItemRarity] = {
     "normal": ItemRarity.NORMAL,
@@ -174,7 +111,6 @@ _RARITY_WORDS: dict[str, ItemRarity] = {
     "rare": ItemRarity.RARE,
 }
 
-# GGG nouns naming each operator in Omen text ("your next <noun> will ...").
 _OMEN_TARGET_NOUNS: tuple[tuple[re.Pattern[str], OperatorKind], ...] = (
     (re.compile(r"\bOrb of Alchemy\b", re.I), OperatorKind.ALCHEMY),
     (re.compile(r"\bRegal Orb\b", re.I), OperatorKind.REGAL),
@@ -193,7 +129,6 @@ _OMEN_TARGET_NOUNS: tuple[tuple[re.Pattern[str], OperatorKind], ...] = (
     (re.compile(r"\bDesecrat", re.I), OperatorKind.DESECRATION_BONE),
 )
 
-# GGG item-group words used to scope Omens ("your next Weapon or Jewellery Desecration ...").
 _ITEM_GROUP_WORDS: dict[str, tuple[str, ...]] = {
     "weapon": ("Weapon",),
     "jewellery": ("Amulet", "Ring", "Belt"),
@@ -253,7 +188,6 @@ def _rarities_from_applies_to(applies_to: str) -> tuple[ItemRarity, ...]:
 def _currency_constraints(
     db_path: Path | None,
 ) -> tuple[dict[str, str], dict[str, tuple[ItemRarity, ...]]]:
-    """Read linked keyword definitions and the rarity requirements of each mark type."""
     from poe2brain.config import get_gamedata_db_path
 
     path = db_path or get_gamedata_db_path()
@@ -263,7 +197,6 @@ def _currency_constraints(
             "SELECT id, definition_clean FROM keywords "
             "WHERE id IN ('BasicJewel', 'Forgemark', 'UpgradingForgemark', 'Bloodmark')"
         ).fetchall()
-        # The Jewel description specifies only the mark type and base class.
         marks = db.execute(
             "SELECT DISTINCT category, applies_to_rarities FROM crafting_levers "
             "WHERE category IN ('forgemark', 'bloodmark') AND applies_to_rarities LIKE '%->%'"
@@ -405,9 +338,7 @@ def parse_currency_text(
         )
 
     if m := _FLUX_RE.match(text):
-        src_types = tuple(
-            w.strip() for w in re.split(r", | or ", m["src"]) if w.strip()
-        )
+        src_types = tuple(w.strip() for w in re.split(r", | or ", m["src"]) if w.strip())
         return CurrencyRule(
             OperatorKind.RESIST_FLUX,
             (ItemRarity.MAGIC, ItemRarity.RARE),
@@ -419,81 +350,6 @@ def parse_currency_text(
         )
 
     return None
-
-
-def parse_currency_rule(lever: LeverLike, *, db_path: Path | None = None) -> CurrencyRule | None:
-    """Parse a crafting currency's effect from its in-game description (None = not an operator)."""
-    return parse_currency_text(
-        lever.category, lever.applies_to_rarities, lever.description, db_path=db_path
-    )
-
-
-@lru_cache(maxsize=2)
-def _augment_caps(db_path: str) -> dict[str, tuple[int, int]]:
-    effects = {}
-    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        for name, raw in db.execute(
-            "SELECT name, slot_effects_json FROM augments WHERE is_live_poe2"
-        ):
-            for line in json.loads(raw).get("All Equipment", ()):
-                if match := re.fullmatch(r"\+(\d+) Suffix Modifier[s]? allowed", line):
-                    caps = (int(match[1]), 0)
-                elif match := re.fullmatch(r"Can have (\d+) additional Crafted Modifiers?", line):
-                    caps = (0, int(match[1]))
-                else:
-                    continue
-                effects[name.casefold()] = effects[line.casefold()] = caps
-    return effects
-
-
-def rune_affix_bonuses(db_path: str, runes: Sequence[str]) -> tuple[int, int]:
-    """These socket-limited effects can appear both by name and as combined rune stats."""
-    effects = _augment_caps(db_path)
-    keys = {name.replace("’", "'").casefold() for name in runes}
-    bonuses = {effects[key] for key in keys & effects.keys()}
-    return sum(s for s, _ in bonuses), sum(c for _, c in bonuses)
-
-
-OFFICIAL_1_0_PATCH_NOTES_URL = "https://pathofexile2.com/community/post/683"
-
-
-def fracture_excludes_desecrated(rule: CurrencyRule | None = None) -> bool:
-    """Whether Fracturing Orb excludes Desecrated modifiers (unconditional PoE2 1.0.0 rule)."""
-    _ = rule
-    return True
-
-
-def forced_mod_is_fractured(
-    rule: CurrencyRule | None,
-    stat_text: str | None = None,
-) -> bool:
-    """Whether a guaranteed currency/liquid modifier lands as Fractured (PoE2 1.0.0).
-
-    Derived directly from synced GGG description text (`rule.adds_fractured`), plus
-    1.0.0 stat-text matching for pre-1.0 SQLite snapshots (`+20% to Maximum Quality`
-    and `+1 Prefix/Suffix Modifier allowed` on Jewels;
-    https://pathofexile2.com/community/post/683).
-    """
-    if rule is not None and rule.adds_fractured:
-        return True
-    if not stat_text:
-        return False
-    low = stat_text.lower()
-    return (
-        "to maximum quality" in low
-        or "prefix modifier allowed" in low
-        or "suffix modifier allowed" in low
-    )
-
-
-def max_item_quality_cap() -> int:
-    """On-item Quality hard cap in PoE2 1.0.0 (50%; excludes external grants)."""
-    return 50
-
-
-def sanctification_roll_range() -> tuple[float, float]:
-    """Sanctification roll multiplier bounds in PoE2 1.0.0 (78%-122%)."""
-    return (0.78, 1.22)
 
 
 @lru_cache(maxsize=512)
@@ -555,85 +411,4 @@ def _parse_omen(lever_id: str, name: str, category: str, description: str) -> Om
 
 
 def parse_omen_rule(lever: LeverLike) -> OmenRule | None:
-    """Parse which operator an Omen modifies and how, from its in-game description."""
     return _parse_omen(lever.lever_id, lever.name, lever.category, lever.description)
-
-
-def omen_target_phrase(description: str) -> str | None:
-    """Return the currency/action an Omen modifies ("your next <target> will ...")."""
-    m = _OMEN_RE.search(" ".join(description.split()))
-    return (m["target"] or m["target_alt"]) if m else None
-
-
-@dataclass(frozen=True, slots=True)
-class OmenFlags:
-    """Combined effect of the Omens active for one operator application."""
-
-    side_con: AffixSide | None = None
-    boss_con: str | None = None
-    has_whittling: bool = False
-    has_light: bool = False
-    has_echoes: bool = False
-    has_catalysing: bool = False
-    has_greater_exalt: bool = False
-    has_greater_annul: bool = False
-
-    @classmethod
-    def from_rules(cls, rules: Iterable[OmenRule]) -> OmenFlags:
-        side_con: AffixSide | None = None
-        boss_con: str | None = None
-        effects: set[tuple[OperatorKind, OmenEffect]] = set()
-        for r in rules:
-            side_con = r.side or side_con
-            boss_con = r.boss or boss_con
-            effects.update((r.target, e) for e in r.effects)
-        kinds_with = {e: {k for k, ee in effects if ee == e} for e in OmenEffect}
-        return cls(
-            side_con=side_con,
-            boss_con=boss_con,
-            has_whittling=bool(kinds_with[OmenEffect.LOWEST_LEVEL]),
-            has_light=bool(kinds_with[OmenEffect.DESECRATED_ONLY]),
-            has_echoes=bool(kinds_with[OmenEffect.REROLL_REVEAL]),
-            has_catalysing=bool(kinds_with[OmenEffect.CONSUME_CATALYST]),
-            has_greater_exalt=OperatorKind.EXALT in kinds_with[OmenEffect.DOUBLE],
-            has_greater_annul=OperatorKind.ANNUL in kinds_with[OmenEffect.DOUBLE],
-        )
-
-    @classmethod
-    def from_levers(cls, omens: Iterable[LeverLike]) -> OmenFlags:
-        return cls.from_rules(r for om in omens if (r := parse_omen_rule(om)) is not None)
-
-
-def omen_variants(
-    rules: Sequence[OmenRule], allow: Callable[[OmenRule], bool]
-) -> list[tuple[OmenRule, ...]]:
-    """Enumerate Omen sets for one operator: none, each allowed Omen, and stacking pairs.
-
-    Omens acting on different stages stack: a boss-guarantee Omen picks the Desecrated pool
-    while a reveal-reroll Omen acts later when the Desecrated modifier is revealed.
-    """
-    allowed = [r for r in sorted(rules, key=OmenRule.sort_key) if allow(r)]
-    rerolls = [r for r in allowed if OmenEffect.REROLL_REVEAL in r.effects]
-    stacked = [(r, e) for r in allowed if OmenEffect.GUARANTEE_BOSS in r.effects for e in rerolls]
-    return [(), *((r,) for r in allowed), *stacked]
-
-
-__all__ = [
-    "LEVER_ALIASES",
-    "OFFICIAL_1_0_PATCH_NOTES_URL",
-    "CurrencyRule",
-    "LeverLike",
-    "OmenEffect",
-    "OmenFlags",
-    "OmenRule",
-    "OperatorKind",
-    "forced_mod_is_fractured",
-    "fracture_excludes_desecrated",
-    "max_item_quality_cap",
-    "omen_target_phrase",
-    "omen_variants",
-    "parse_currency_rule",
-    "parse_currency_text",
-    "parse_omen_rule",
-    "sanctification_roll_range",
-]

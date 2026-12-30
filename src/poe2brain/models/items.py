@@ -2,6 +2,7 @@
 # Copyright (C) 2026 lifan-builds. poe2brain; Section 7 attribution terms in ATTRIBUTION.md.
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from typing import Any
 
@@ -175,3 +176,199 @@ class ParsedItem(Poe2Model):
         if self.unidentified_tier is not None:
             self.identified = False
         return self
+
+
+_STACK_SIZE_RE = re.compile(r"(?:Stack Size|堆叠数量)\s*[:：]\s*([\d,]+)\s*/\s*([\d,]+)", re.I)
+_ITEM_CLASS_RE = re.compile(r"^(?:Item Class|物品类别)\s*[:：]\s*(.+)$", re.I)
+_RARITY_RE = re.compile(r"^(?:Rarity|稀有度)\s*[:：]\s*(.+)$", re.I)
+_ILVL_RE = re.compile(r"^(?:Item Level|物品等级)\s*[:：]\s*(\d+)", re.I)
+_AREA_LVL_RE = re.compile(r"^(?:Area Level|区域等级)\s*[:：]\s*(\d+)", re.I)
+_QUALITY_RE = re.compile(r"^(?:Quality|品质)\s*[:：]\s*\+?(\d+)%", re.I)
+_WAYSTONE_TIER_RE = re.compile(r"^(?:Waystone Tier|换界石阶级)\s*[:：]\s*(\d+)", re.I)
+_GEM_LEVEL_RE = re.compile(r"^(?:Level|等级)\s*[:：]\s*(\d+)", re.I)
+_SOCKETS_RE = re.compile(r"^(?:Sockets|插槽)\s*[:：]\s*(.+)$", re.I)
+_INT_PROP_RE = re.compile(
+    r"^(Armour|Evasion Rating|Energy Shield|Ward|Spirit)\s*[:：]\s*(\d+)", re.I
+)
+_AFFIX_HEADER_RE = re.compile(
+    r'^\{\s*(Prefix|Suffix)\s+Modifier\s+"([^"]+)"',
+    re.I,
+)
+_FLAVOR_PREFIXES = (
+    "can be used in ",
+    "right click to ",
+    "place into ",
+    "travel to ",
+)
+_RARITY_MAP = {
+    "normal": ItemRarity.NORMAL,
+    "普通": ItemRarity.NORMAL,
+    "magic": ItemRarity.MAGIC,
+    "魔法": ItemRarity.MAGIC,
+    "rare": ItemRarity.RARE,
+    "稀有": ItemRarity.RARE,
+    "unique": ItemRarity.UNIQUE,
+    "传奇": ItemRarity.UNIQUE,
+    "currency": ItemRarity.CURRENCY,
+    "通货": ItemRarity.CURRENCY,
+    "gem": ItemRarity.GEM,
+    "宝石": ItemRarity.GEM,
+}
+
+
+def extract_stack_size(raw_text: str) -> tuple[int, int]:
+    """Extract `(current_stack, max_stack)` from PoE2 clipboard text, defaulting to `(1, 1)`."""
+    m = _STACK_SIZE_RE.search(raw_text or "")
+    if not m:
+        return (1, 1)
+    return (
+        max(1, int(m.group(1).replace(",", ""))),
+        max(1, int(m.group(2).replace(",", ""))),
+    )
+
+
+def parse_clipboard_item_basic(raw_text: str) -> ParsedItem:
+    """Lightweight pure-Python PoE2 `Ctrl+C` clipboard parser for filter/relic/tablet use."""
+    blocks = [
+        [ln.strip() for ln in blk.splitlines() if ln.strip()]
+        for blk in re.split(r"(?m)^\s*-{4,}\s*$", (raw_text or "").replace("\r\n", "\n"))
+    ]
+    blocks = [b for b in blocks if b]
+    if not blocks:
+        raise ValueError("Empty clipboard item text.")
+
+    item_class: str | None = None
+    rarity = ItemRarity.RARE
+    header_names: list[str] = []
+    for ln in blocks[0]:
+        if m := _ITEM_CLASS_RE.match(ln):
+            item_class = m.group(1).strip()
+        elif m := _RARITY_RE.match(ln):
+            rarity = _RARITY_MAP.get(m.group(1).strip().lower(), ItemRarity.RARE)
+        else:
+            header_names.append(ln)
+
+    name: str | None = None
+    if len(header_names) >= 2:
+        name, base_type = header_names[0], header_names[1]
+    elif header_names:
+        base_type = header_names[0]
+    else:
+        base_type = item_class or "Unknown"
+
+    ilvl: int | None = None
+    area_lvl: int | None = None
+    quality = 0
+    waystone_tier: int | None = None
+    gem_level: int | None = None
+    rune_sockets = 0
+    armour = evasion = energy_shield = ward = spirit = None
+    corrupted = False
+    identified = True
+    mods: list[ParsedMod] = []
+
+    for _idx, blk in enumerate(blocks[1:], start=1):
+        if len(blk) == 1 and blk[0].lower() in ("corrupted", "已腐化"):
+            corrupted = True
+            continue
+        if len(blk) == 1 and blk[0].lower() in ("unidentified", "未鉴定"):
+            identified = False
+            continue
+        is_prop_block = False
+        for ln in blk:
+            if m := _ILVL_RE.match(ln):
+                ilvl = int(m.group(1))
+                is_prop_block = True
+            elif m := _AREA_LVL_RE.match(ln):
+                area_lvl = int(m.group(1))
+                is_prop_block = True
+            elif m := _QUALITY_RE.match(ln):
+                quality = int(m.group(1))
+                is_prop_block = True
+            elif m := _WAYSTONE_TIER_RE.match(ln):
+                waystone_tier = int(m.group(1))
+                is_prop_block = True
+            elif m := _GEM_LEVEL_RE.match(ln):
+                gem_level = int(m.group(1))
+                is_prop_block = True
+            elif m := _SOCKETS_RE.match(ln):
+                rune_sockets = m.group(1).upper().count("S")
+                is_prop_block = True
+            elif m := _INT_PROP_RE.match(ln):
+                key = m.group(1).lower()
+                val = int(m.group(2))
+                if key == "armour":
+                    armour = val
+                elif key == "evasion rating":
+                    evasion = val
+                elif key == "energy shield":
+                    energy_shield = val
+                elif key == "ward":
+                    ward = val
+                elif key == "spirit":
+                    spirit = val
+                is_prop_block = True
+        if is_prop_block or any(ln.startswith(("Requirements", "Note:", "Note：")) for ln in blk):
+            continue
+        if len(blk) == 1 and blk[0].lower().startswith(_FLAVOR_PREFIXES):
+            continue
+        pending_affix_name: str | None = None
+        pending_affix_side = AffixSide.NONE
+        for ln in blk:
+            if m_hdr := _AFFIX_HEADER_RE.match(ln):
+                pending_affix_side = (
+                    AffixSide.PREFIX if m_hdr.group(1).lower() == "prefix" else AffixSide.SUFFIX
+                )
+                pending_affix_name = m_hdr.group(2).strip()
+                continue
+            domain = ModDomain.EXPLICIT
+            clean = ln
+            if "(implicit)" in ln.lower():
+                domain = ModDomain.IMPLICIT
+                clean = re.sub(r"\s*\(implicit\)\s*$", "", ln, flags=re.I)
+            elif "(enchant)" in ln.lower():
+                domain = ModDomain.ENCHANT
+                clean = re.sub(r"\s*\(enchant\)\s*$", "", ln, flags=re.I)
+            elif "(fractured)" in ln.lower():
+                domain = ModDomain.FRACTURED
+                clean = re.sub(r"\s*\(fractured\)\s*$", "", ln, flags=re.I)
+            elif "(desecrated)" in ln.lower():
+                domain = ModDomain.DESECRATED
+                clean = re.sub(r"\s*\(desecrated\)\s*$", "", ln, flags=re.I)
+            elif "(crafted)" in ln.lower():
+                domain = ModDomain.CRAFTED
+                clean = re.sub(r"\s*\(crafted\)\s*$", "", ln, flags=re.I)
+            nums = [float(x) for x in re.findall(r"[+-]?\d+(?:\.\d+)?", clean)]
+            mods.append(
+                ParsedMod(
+                    raw_text=clean.strip(),
+                    domain=domain,
+                    affix_side=pending_affix_side,
+                    affix_name=pending_affix_name,
+                    values=nums,
+                )
+            )
+            pending_affix_name = None
+            pending_affix_side = AffixSide.NONE
+
+    return ParsedItem(
+        raw_text=raw_text,
+        item_class=item_class,
+        rarity=rarity,
+        name=name,
+        base_type=base_type,
+        item_level=ilvl,
+        area_level=area_lvl,
+        identified=identified,
+        quality=quality,
+        armour=armour,
+        evasion=evasion,
+        energy_shield=energy_shield,
+        ward=ward,
+        spirit=spirit,
+        rune_sockets=rune_sockets,
+        gem_level=gem_level,
+        waystone_tier=waystone_tier,
+        corrupted=corrupted,
+        mods=mods,
+    )

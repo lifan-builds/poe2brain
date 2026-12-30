@@ -821,7 +821,7 @@ def fetch_remote_market_snapshot(
         except (OSError, ValueError):
             manifest = None
 
-    from poe2brain.pob.bootstrap import _candidate_github_urls
+    from poe2brain.http import candidate_github_urls as _candidate_github_urls
 
     if manifest is None:
         candidates = (

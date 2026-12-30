@@ -22,7 +22,6 @@ import os
 import re
 import sqlite3
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -236,19 +235,11 @@ def sqlite_mod_lines(db_path: Path) -> list[str]:
 def _lua_runtime(
     src: Path, paths: Pob2RuntimePaths | None = None
 ) -> tuple[list[str], dict[str, str]]:
-    """Command prefix + env for the platform's Lua runtime (LuaJIT binary or Windows DLL host).
-
-    Mirrors `Pob2Bridge`: DLL-only Windows installs run `lua51.dll` through
-    `poe2brain.pob.win_luajit`, with the runtime and bin directories on the C module path.
-    """
+    """Command prefix + env for a local LuaJIT executable when available."""
     paths = paths or get_pob2_paths()
     env = os.environ.copy()
     lua_dir = src.parent / "runtime" / "lua"
     env["LUA_PATH"] = f"{lua_dir / '?.lua'};{lua_dir / '?' / 'init.lua'};;"
-    if paths.uses_windows_dll_host:
-        env["LUA_CPATH"] = f"{paths.runtime_dir}\\?.dll;{paths.bin_dir}\\?.dll;;"
-        env["POB2_RUNTIME_DIR"] = str(paths.runtime_dir)
-        return [sys.executable, "-m", "poe2brain.pob.win_luajit"], env
     if os.name == "nt":
         env["LUA_CPATH"] = f"{paths.runtime_dir}\\?.dll;{paths.bin_dir}\\?.dll;;"
     else:

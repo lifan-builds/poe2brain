@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from functools import partial
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
@@ -37,10 +34,8 @@ from poe2brain.http import (
 from poe2brain.mcp import mcp
 from poe2brain.mcp.core_tools import poe2_status
 from poe2brain.models import (
-    BuildStats,
     ItemRarity,
     ModDomain,
-    ModTierSpec,
     ParsedItem,
     ParsedMod,
     SaleType,
@@ -488,9 +483,6 @@ def test_domain_models_contracts() -> None:
     assert item.identified is False
     assert item.mods[1].domain == ModDomain.RUNE
 
-    raw_stats = BuildStats.model_validate({"FullDPS": 125_000.0, "ES": 4800})
-    assert raw_stats.energy_shield == 4800.0
-
     buyout_listing = TradeListing(
         listing_id="l1",
         base_type="Dualstring Bow",
@@ -515,16 +507,6 @@ def test_domain_models_contracts() -> None:
     assert whisper_listing.sale_type == SaleType.WHISPER
     assert whisper_listing.is_instant_buyout is False
 
-    with pytest.raises(ValueError):
-        ModTierSpec(
-            mod_id="Bad",
-            family_id="Bad",
-            internal_rank_asc=0,
-            display_tier=0,
-            required_level=1,
-            weight=100,
-        )
-
 
 async def test_cli_and_mcp_status() -> None:
     runner = CliRunner()
@@ -540,48 +522,13 @@ async def test_cli_and_mcp_status() -> None:
     assert parsed["version"] == __version__
     assert parsed["patch"] == POE2_PATCH
     assert parsed["default_league"] == DEFAULT_LEAGUE
-    assert "update" in parsed
+    assert parsed["tool_count"] == 14
 
     assert mcp.name == "poe2brain"
     tools = await mcp.list_tools()
     assert any(t.name == "poe2_status" for t in tools)
     status_dict = poe2_status()
     assert status_dict["patch"] == POE2_PATCH
-
-
-def test_pob2_runtime_ready() -> None:
-    paths = get_pob2_paths()
-    assert paths.is_ready, f"Expected bootstrapped PoB2 runtime at {paths.root_dir}"
-    env = os.environ.copy()
-    if paths.uses_windows_dll_host:
-        env["LUA_CPATH"] = f"{paths.runtime_dir}\\?.dll;{paths.bin_dir}\\?.dll;;"
-        env["POB2_RUNTIME_DIR"] = str(paths.runtime_dir)
-        cmd = [
-            sys.executable,
-            "-m",
-            "poe2brain.pob.win_luajit",
-            "-e",
-            'local u = require("lua-utf8"); local z = require("ffi").load("zlib1"); '
-            'local x = 1; x += 2; assert(x == 3 and u.len("PoE2") == 4); print("POB2_RT_OK")',
-        ]
-    else:
-        env["LUA_CPATH"] = f"{paths.bin_dir}/?.so;;"
-        cmd = [
-            str(paths.luajit_bin),
-            "-e",
-            'local u = require("lua-utf8"); local z = require("ffi").load("z"); '
-            'local x = 1; x += 2; assert(x == 3 and u.len("PoE2") == 4); print("POB2_RT_OK")',
-        ]
-    proc = subprocess.run(
-        cmd,
-        cwd=paths.src_dir,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert "POB2_RT_OK" in proc.stdout
-    assert (paths.src_dir / "HeadlessWrapper.lua").is_file()
 
 
 def test_ggg_rate_limiter_cross_loop_and_atomic_threads() -> None:

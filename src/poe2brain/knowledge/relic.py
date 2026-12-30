@@ -23,7 +23,7 @@ from poe2brain.knowledge.regex import (
     compile_minimal_stash_regex,
 )
 from poe2brain.models.common import Poe2Model
-from poe2brain.trade.item_parser import parse_clipboard_item
+from poe2brain.models.items import parse_clipboard_item_basic as parse_clipboard_item
 
 POE2_HONOUR_RESISTANCE_CAP: float = 75.0
 POE2_HONOUR_RESISTANCE_HARD_MAX: float = 90.0
@@ -1264,34 +1264,7 @@ def _build_relic_trade_url(
     if url_cache is not None and cache_key in url_cache:
         return url_cache[cache_key]
 
-    from poe2brain.trade.link_builder import build_trade_link
-
     url: str | None = None
-    try:
-        link = build_trade_link(
-            category="relic",
-            base_type=relic_base,
-            stats=list(clean_mods) or None,
-            league=league,
-            status="securable",
-            sort="price_asc",
-            live=False,
-        )
-        url = link.trade_url or link.prefilled_url
-    except (ValueError, KeyError, FileNotFoundError, OSError):
-        try:
-            link = build_trade_link(
-                category="relic",
-                base_type=relic_base,
-                league=league,
-                status="securable",
-                sort="price_asc",
-                live=False,
-            )
-            url = link.trade_url or link.prefilled_url
-        except (ValueError, KeyError, FileNotFoundError, OSError):
-            url = None
-
     if url_cache is not None:
         url_cache[cache_key] = url
     return url

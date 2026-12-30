@@ -1126,30 +1126,6 @@ def test_live_refresh_without_snapshot_uses_requested_league(tmp_path: Path) -> 
         assert not notes
 
 
-def test_claim_fixed_campaign_quests_for_live_ninja_import(
-    tmp_path: Path, unclaimed_campaign_code: str
-) -> None:
-    from poe2brain.pob import BuildService, Pob2Bridge
-
-    handler, _ = _mock_ninja_handler_factory(unclaimed_campaign_code)
-    with (
-        BuildService(
-            bridge=Pob2Bridge(use_daemon=False, auto_bootstrap=False), owns_bridge=True
-        ) as pob,
-        NinjaBuildsService(
-            http_client=_make_mock_http_client(handler),
-            build_service=pob,
-            corpus_path=SAMPLE_FIXTURE_PATH,
-            cache_dir=tmp_path,
-        ) as ninja,
-    ):
-        result = ninja.fetch_character("acct-1234", "TestChar", load_into_pob=True)
-    assert result.pob_stats.spirit_total == 100
-    notes = [w for w in result.pob_stats.import_warnings if "fixed campaign" in w]
-    assert len(notes) == 1
-    assert "+40 to Spirit" in notes[0] and "Choice rewards" in notes[0]
-
-
 @pytest.mark.parametrize(
     "selected, expected",
     [(1, "Concussive Trap"), (2, "Freezing Trap"), (3, "Concussive Trap")],
@@ -1196,45 +1172,6 @@ def test_inspector_rejects_zero_damage_and_utility_only_exports() -> None:
     assert inspected.main_skill_supports == []
     enabled = inspect_pob2_xml_or_code(xml.replace('enabled="false"', 'enabled="true"'))
     assert enabled.main_skill == "Charged Slash"
-
-
-def test_character_import_uses_calculated_skill_in_summary_and_audit(tmp_path: Path) -> None:
-    from poe2brain.pob import BuildService, Pob2Bridge
-
-    xml = """<PathOfBuilding2><Build level="50" targetVersion="0_1" mainSocketGroup="1"/>
-        <Skills><SkillSet id="1">
-            <Skill enabled="true">
-                <Gem nameSpec="War Banner" level="10" quality="0" enabled="true"/>
-            </Skill>
-            <Skill enabled="true" includeInFullDPS="true">
-                <Gem nameSpec="Spark" level="1" quality="0" enabled="true"/>
-            </Skill>
-            <Skill enabled="true" includeInFullDPS="true">
-                <Gem nameSpec="Arc" level="20" quality="0" enabled="true"/>
-            </Skill>
-        </SkillSet></Skills></PathOfBuilding2>"""
-    code = base64.urlsafe_b64encode(zlib.compress(xml.encode())).decode()
-    handler, _ = _mock_ninja_handler_factory(code)
-    with (
-        BuildService(bridge=Pob2Bridge(use_daemon=False), owns_bridge=True) as pob,
-        NinjaBuildsService(
-            http_client=_make_mock_http_client(handler),
-            build_service=pob,
-            corpus_path=SAMPLE_FIXTURE_PATH,
-            cache_dir=tmp_path,
-        ) as ninja,
-    ):
-        result = ninja.fetch_character(
-            "https://poe.ninja/poe2/builds/forbiddenrites/character/acct-1234/TestChar",
-            load_into_pob=True,
-            audit=True,
-        )
-    assert result.main_skill == "Arc"
-    assert [g.index for g in result.skill_groups if g.is_main_group] == [3]
-    assert result.pob_stats.source_main_skill == "War Banner"
-    for stats in (result.pob_stats, result.dewatered_audit.sustainable_pinnacle_stats):
-        assert (stats.main_skill, stats.calculated_skill_group) == ("Arc", 3)
-        assert stats.player_skill_dps > 0
 
 
 @pytest.mark.parametrize("empty", [False, True])

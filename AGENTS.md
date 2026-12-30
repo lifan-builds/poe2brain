@@ -17,24 +17,19 @@ Pull requests back to this repository are welcome.
 
 # poe2brain — Agent Guide
 
-- **CLI:** 148 commands, including `poe2 ninja anomalies`.
-- **Data:** Return SQLite/PoB2 outputs with explicit gaps (`None`, never `0.0`). Rebuild gamedata via `uv run python scripts/sync_gamedata.py` (`--refresh-poe2db-overlays` re-fetches the verbatim `data/overlays/*.json` PoE2DB backfills); never hand-edit prose or commit live snapshots.
-- **Mechanics:** Parse synced GGG text (`crafting/mechanics.py`); never hardcode per-item solver tables (`tests/test_repo_invariants.py`).
+- **Role:** Lean **14-tool companion Tool & MCP pack** paired with [`Path-of-Agents/pob4agents`](https://github.com/Path-of-Agents/pob4agents) — zero bundled PoB2 Lua engine. Use `pob4agents` for headless PoB2 simulation/calculations and `poe2brain` for loot filters, poe.ninja meta & builds, live market economy/arbitrage/farming, synced PoE2 gamedata/knowledge, and mechanic combo discovery.
+- **Data:** Return SQLite/tool outputs with explicit gaps (`None`, never `0.0`). Rebuild gamedata via `uv run python scripts/sync_gamedata.py` (`--refresh-poe2db-overlays` re-fetches `data/overlays/*.json`); never hand-edit prose or commit live snapshots.
 - **Isolation & ToS:** Mutable caches go in `POE2BRAIN_CACHE_DIR`; tests never touch user filters. Vendor only permissive MIT/BSD/Apache upstream code. Strictly out-of-game (no `POESESSID`, memory inspection, OCR, or input automation).
-- **Headers:** Every tracked `src/poe2brain/**/*.py` file must begin with the canonical 2-line `SPDX-License-Identifier: GPL-3.0-only` + `Section 7 attribution terms in ATTRIBUTION.md.` header (`scripts/check_legal.py`).
+- **Headers:** Every tracked `src/poe2brain/**/*.py` file must begin with the canonical 2-line `SPDX-License-Identifier: GPL-3.0-only` + `Section 7 attribution terms in ATTRIBUTION.md.` header (`scripts/check_legal.py --strict`).
 
 ## Verify
 
 ```bash
-./scripts/bootstrap_pob2.sh && ./scripts/build_craft_core.sh
-uv run ruff check . && uv run python scripts/check_legal.py && uv run pytest -v && uv run poe2 version --json
+uv run ruff check . && uv run python scripts/check_legal.py --strict && uv run python scripts/generate_mcp_manifest.py --check && uv run pytest -v && uv run poe2 version --json
 ```
-
-Discovery engine gates (Recall@20, Explanation, Noise@20, rename invariance): `uv run python -m benchmarks.discovery.runners --out /tmp/disc --report`.
 
 ## Release verification
 
-- Install the built wheel in a clean environment. Run `poe2 version --json` and `poe2 doctor --json` outside the checkout.
-- Confirm the bundled SQLite patch, native PoB2 data and loaded tree version agree. Check the runtime commit against `POB2_PINNED_COMMIT`.
-- Verify the web deployment and Docker image use the release revision and matching PoB2 pin. Check `/api/health` and `/api/version` on global and CN deployments.
-- Match the patch and league in `benchmarks/poe2_bench.json` to the release before running benchmarks.
+- Install the built wheel in a clean environment (`uv build && uv run python scripts/check_distribution.py`).
+- Confirm `poe2 version --json` and `poe2 doctor --json` report the bundled SQLite patch cleanly outside the checkout.
+- Verify the MCP server exposes the exact 14 companion tools (`poe2brain-mcp`).

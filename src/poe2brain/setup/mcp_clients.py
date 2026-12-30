@@ -18,12 +18,20 @@ from poe2brain.config import REPO_ROOT
 
 CORE_MCP_TOOL_NAMES: frozenset[str] = frozenset(
     {
-        "poe2_status",
-        "poe2_search_knowledge",
-        "poe2_pob_audit",
-        "poe2_trade_link",
+        "poe2_filter_presets",
+        "poe2_filter_generate",
+        "poe2_filter_restyle",
+        "poe2_filter_validate",
+        "poe2_ninja_snapshots",
         "poe2_ninja_search",
-        "poe2_module",
+        "poe2_ninja_character",
+        "poe2_market_economy",
+        "poe2_scan_arbitrage",
+        "poe2_farming_strategy",
+        "poe2_search_knowledge",
+        "poe2_meta_ladder",
+        "poe2_discover_combos",
+        "poe2_status",
     }
 )
 
@@ -95,12 +103,10 @@ def build_mcp_server_entry(
     if repo_dir is not None or (root / "pyproject.toml").is_file():
         args = ["--directory", _posix_path_str(root), "run", "poe2brain-mcp"]
     else:
-        from poe2brain.setup.updater import detect_package_manager
-
         server = Path(sys.executable).with_name(
             "poe2brain-mcp.exe" if os.name == "nt" else "poe2brain-mcp"
         )
-        if server.is_file() and detect_package_manager() != "uvx":
+        if server.is_file() and "archive-v0" not in sys.prefix.lower():
             uv_cmd, args = server.as_posix(), []
         else:
             args = ["tool", "run", "--from", "poe2brain", "poe2brain-mcp"]

@@ -1085,3 +1085,60 @@ async def aget_cached_json(
     if cache_path is not None:
         _write_cache_envelope(cache_path, cache_key, fresh, now_fn())
     return fresh
+
+
+CN_GITHUB_MIRRORS: tuple[str, ...] = (
+    "https://ghfast.top/",
+    "https://gh-proxy.com/",
+)
+
+
+def _gitcode_release_asset_url(raw_url: str) -> str | None:
+    prefix = "https://github.com/lifan-builds/poe2brain/releases/download/"
+    if not raw_url.startswith(prefix):
+        return None
+    tail = raw_url[len(prefix) :]
+    return f"https://gitcode.com/lifan-builds/poe2brain/releases/download/{tail}"
+
+
+def candidate_github_urls(
+    raw_url: str,
+    *,
+    cn: bool = False,
+    mirror: str | None = None,
+) -> list[str]:
+    """Return ordered download URLs honoring explicit mirror, --cn, and automatic fallback."""
+    explicit = (mirror or os.environ.get("POE2BRAIN_GITHUB_MIRROR", "")).strip()
+    gitcode_url = _gitcode_release_asset_url(raw_url)
+    urls: list[str] = []
+
+    def _prefixed(prefix: str) -> str:
+        clean = prefix.rstrip("/") + "/"
+        return f"{clean}{raw_url}"
+
+    if cn and gitcode_url:
+        urls.append(gitcode_url)
+        if explicit:
+            urls.append(_prefixed(explicit))
+        for m in CN_GITHUB_MIRRORS:
+            urls.append(_prefixed(m))
+        urls.append(raw_url)
+    elif explicit:
+        urls.append(_prefixed(explicit))
+        if gitcode_url:
+            urls.append(gitcode_url)
+        if cn:
+            for m in CN_GITHUB_MIRRORS:
+                urls.append(_prefixed(m))
+        urls.append(raw_url)
+    elif cn:
+        for m in CN_GITHUB_MIRRORS:
+            urls.append(_prefixed(m))
+        urls.append(raw_url)
+    else:
+        urls.append(raw_url)
+        if gitcode_url:
+            urls.append(gitcode_url)
+        for m in CN_GITHUB_MIRRORS:
+            urls.append(_prefixed(m))
+    return list(dict.fromkeys(urls))

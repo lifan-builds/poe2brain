@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from poe2brain.config import USER_AGENT
-from poe2brain.crafting.mechanics import parse_currency_text, parse_omen_rule
+
+from .currency_parsers import parse_currency_text, parse_omen_rule
 
 REPOE_BASE_URL = "https://repoe-fork.github.io/poe2"
 EE2_RAW_BASE_URL = (

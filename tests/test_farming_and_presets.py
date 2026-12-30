@@ -9,10 +9,26 @@ from typing import Any
 import pytest
 
 from poe2brain.knowledge.service import KnowledgeService
-from poe2brain.models.builds import BuildStats
 from poe2brain.models.ninja import NinjaSkillGroupSummary
 from poe2brain.ninja.xml_inspector import _select_best_main_skill, is_non_primary_skill
 from poe2brain.trade.farming import recommend_farming_strategies
+
+
+@dataclass
+class BuildStats:
+    class_name: str = ""
+    ascendancy_name: str = ""
+    level: int = 90
+    main_skill: str = ""
+    effective_dps: float = 0.0
+    total_ehp: float = 0.0
+    phys_max_hit: float = 0.0
+    movement_speed_mod: float = 1.0
+    life: float = 0.0
+    life_unreserved: float = 0.0
+    energy_shield: float = 0.0
+    chaos_immune: bool = False
+    item_rarity_pct: float = 0.0
 
 
 @dataclass

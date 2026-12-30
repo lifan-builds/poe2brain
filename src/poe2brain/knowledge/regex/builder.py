@@ -46,7 +46,6 @@ from poe2brain.knowledge.regex.waystone_hazards import (
     build_revive_schedule,
     compile_waystone_hazards,
 )
-from poe2brain.models.builds import BuildStats, DewateredAudit
 from poe2brain.models.common import Poe2Model
 
 ClauseKind = Literal["meta", "threshold", "must", "any", "exclude", "hazard"]
@@ -502,7 +501,7 @@ def build_poe2_regex(
     # 5. Strictly Opt-In Waystone Hazard Avoidance
     avoid_hazards: bool = False,
     archetypes: Sequence[str] | None = None,
-    build: BuildStats | DewateredAudit | Mapping[str, Any] | None = None,
+    build: Mapping[str, Any] | Any | None = None,
     include_dangerous: bool = False,
     # 6. Budget, Formatting & Verification
     max_chars: int = POE2_STASH_REGEX_MAX_CHARS,

@@ -141,9 +141,8 @@ def _handoff(
 ) -> None:
     import anyio
 
-    from poe2brain.mcp.common import _start_mcp_background_updater, run_with_service_cleanup
+    from poe2brain.mcp.common import run_with_service_cleanup
 
-    _start_mcp_background_updater()
     run_with_service_cleanup(
         lambda: anyio.run(_serve_session, profile, handshake, first, protocol_version)
     )

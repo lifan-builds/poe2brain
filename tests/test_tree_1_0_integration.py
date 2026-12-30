@@ -341,7 +341,57 @@ def test_ggg_1_0_raw_schema_parsing_bundle_and_passive_tree() -> None:
     assert "Steward of Kulemak" in abyss.notables_by_name
 
 
-def test_bundled_sqlite_1_0_tree_roundtrip_meta_search_and_anoints() -> None:
+def _write_synthetic_0_5_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Create a hermetic synthetic 0_5 tree.json under POE2BRAIN_POB2_DIR."""
+    tree_0_5 = tmp_path / "pob2_0_5" / "PathOfBuilding-PoE2" / "src" / "TreeData" / "0_5"
+    tree_0_5.mkdir(parents=True, exist_ok=True)
+    inf_1_0 = MetaService().inspect_ascendancy("Infernalist").primary
+    assert inf_1_0 is not None
+    added_1_0 = {"Infernal Covenant", "Loyal Pack", "Vassal of K'Tash"}
+    removed_1_0 = ["Bringer of Flame", "Grinning Immolation", "Seething Body"]
+    inf_0_5_names = [n for n in inf_1_0.notable_names if n not in added_1_0] + removed_1_0
+    nodes: dict[str, dict] = {
+        str(10000 + i): {
+            "skill": 10000 + i,
+            "name": name,
+            "isNotable": True,
+            "ascendancyName": "Infernalist",
+            "stats": [f"Synthetic 0_5 stat for {name}"],
+        }
+        for i, name in enumerate(inf_0_5_names, start=1)
+    }
+    nodes["52703"] = {
+        "skill": 52703,
+        "name": "Gore Spike",
+        "isNotable": True,
+        "ascendancyName": "Blood Mage",
+        "stats": ["1% increased Critical Damage Bonus per 40 Life"],
+    }
+    payload = {
+        "tree": "Default",
+        "classes": [
+            {
+                "name": "Witch",
+                "base_str": 7,
+                "base_dex": 7,
+                "base_int": 15,
+                "ascendancies": [
+                    {"id": "Witch1", "name": "Infernalist"},
+                    {"id": "Witch2", "name": "Blood Mage"},
+                ],
+            }
+        ],
+        "nodes": nodes,
+        "groups": {},
+    }
+    (tree_0_5 / "tree.json").write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setenv("POE2BRAIN_POB2_DIR", str(tmp_path / "pob2_0_5"))
+
+
+def test_bundled_sqlite_1_0_tree_roundtrip_meta_search_and_anoints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_synthetic_0_5_tree(tmp_path, monkeypatch)
     db_path = get_gamedata_db_path()
     conn = sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True)
     try:
@@ -433,7 +483,10 @@ def test_bundled_sqlite_1_0_tree_roundtrip_meta_search_and_anoints() -> None:
     assert an.matches and an.matches[0].emotions_short == ["Envy", "Suffering", "Isolation"]
 
 
-def test_xml_inspector_routes_1_0_vs_0_5_tree_node_id_collisions() -> None:
+def test_xml_inspector_routes_1_0_vs_0_5_tree_node_id_collisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_synthetic_0_5_tree(tmp_path, monkeypatch)
     # Node 52703 was "Gore Spike" in 0_5 and became "Sanguine Tides" in 1_0;
     # Node 59451 is the new 1_0 keystone "Withering Disintegration".
     xml_1_0 = (

@@ -20,19 +20,16 @@ def test_mcp_lang_defaults_none_and_cn_auto_zh_cn(
     monkeypatch.delenv("POE2BRAIN_LANG", raising=False)
     assert get_preferred_language() == "en"
 
-    init_cn = knowledge_tools.poe2_init(GameRealm.CN)
-    assert init_cn == {"game_realm": "cn", "language": "zh-CN"}
+    set_game_realm(GameRealm.CN)
     assert get_preferred_language() == "zh-CN"
 
-    init_tw = knowledge_tools.poe2_init(GameRealm.CN, lang="zh-TW")
-    assert init_tw == {"game_realm": "cn", "language": "zh-TW"}
+    monkeypatch.setenv("POE2BRAIN_LANG", "zh-TW")
     assert get_preferred_language() == "zh-TW"
 
     monkeypatch.setenv("POE2BRAIN_LANG", "en")
     assert get_preferred_language() == "en"
 
     monkeypatch.delenv("POE2BRAIN_LANG", raising=False)
-    knowledge_tools.poe2_init(GameRealm.CN, lang="zh-CN")
     localized = common._safe_tool_call(
         lambda: {"ascendancy_name": "Deadeye", "main_skill": "Spark"}
     )
@@ -48,7 +45,7 @@ def test_runtime_notices_mcp_and_cli_json(tmp_path: Path, monkeypatch: pytest.Mo
 
     runner = CliRunner()
 
-    mech_mcp = knowledge_tools.poe2_explain_mechanic("block")
+    mech_mcp = knowledge_tools.poe2_search_knowledge("block", category="mechanics")
     assert "_runtime_notices" in mech_mcp
     assert any(n["code"] == "game_realm_unset" for n in mech_mcp["_runtime_notices"])
 
@@ -62,36 +59,10 @@ def test_runtime_notices_mcp_and_cli_json(tmp_path: Path, monkeypatch: pytest.Mo
     assert ver_cli.exit_code == 0
     assert "_runtime_notices" not in json.loads(ver_cli.stdout)
 
-    init_res = knowledge_tools.poe2_init(GameRealm.INTERNATIONAL)
-    assert "_runtime_notices" not in init_res
-    clean_mcp = knowledge_tools.poe2_explain_mechanic("block")
+    set_game_realm(GameRealm.INTERNATIONAL)
+    clean_mcp = knowledge_tools.poe2_search_knowledge("block", category="mechanics")
     assert "_runtime_notices" not in clean_mcp
     clean_cli = runner.invoke(app, ["wiki", "mechanic", "block", "--json"])
     assert clean_cli.exit_code == 0
     assert "_runtime_notices" not in json.loads(clean_cli.stdout)
-
-    set_game_realm(GameRealm.INTERNATIONAL)
-    (cache_dir / "update_check.json").write_text(
-        json.dumps(
-            {
-                "checked_ts": 9_999_999_999.0,
-                "checked_at": "2026-12-01T00:00:00Z",
-                "latest_version": "1.1.0",
-                "latest_poe2_patch": "1.1.0",
-                "live_poe2_patch": "1.1.0",
-            }
-        ),
-        encoding="utf-8",
-    )
-    stale_mcp = knowledge_tools.poe2_explain_mechanic("block")
-    notices = stale_mcp.get("_runtime_notices") or []
-    patch_notice = next(n for n in notices if n["code"] == "patch_outdated")
-    assert patch_notice["live_patch"] == "1.1.0"
-    assert patch_notice["upgrade_command"]
-    assert patch_notice["mcp_reload_hint"]
-
-    stale_cli = runner.invoke(app, ["wiki", "mechanic", "block", "--json"])
-    assert stale_cli.exit_code == 0
-    cli_notices = json.loads(stale_cli.stdout).get("_runtime_notices") or []
-    assert any(n["code"] == "patch_outdated" for n in cli_notices)
     assert "_runtime_notices" not in core_tools.poe2_status()

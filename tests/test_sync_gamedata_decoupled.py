@@ -1062,8 +1062,6 @@ def test_cli_exposes_tree_json_and_bundled_patch_deltas_index_cleanly(tmp_path: 
 
 
 def test_patch_1_0_post_sync_overrides_for_stale_0_5_upstreams(tmp_path: Path) -> None:
-    from poe2brain.crafting.pool_catalog import PoolCatalog, RemovedLeverError
-
     repoe_dir, ee2_dir, pob_data_dir, bundled_dir = _write_synthetic_0_5_pob_and_1_0_upstreams(
         tmp_path
     )
@@ -1363,19 +1361,6 @@ def test_patch_1_0_post_sync_overrides_for_stale_0_5_upstreams(tmp_path: Path) -
             assert any(h["title"] == expected for h in hits), (q, hits)
     finally:
         conn.close()
-
-    cat = PoolCatalog(db_path=out_db)
-    try:
-        for omen_name in (
-            "Omen of Chaotic Rarity",
-            "Omen of Chaotic Quantity",
-            "Omen of Chaotic Monsters",
-            "Omen of Chaotic Effectiveness",
-        ):
-            with pytest.raises(RemovedLeverError, match="post/683"):
-                cat.resolve_lever(omen_name)
-    finally:
-        cat.close()
 
 
 def test_fresh_build_uses_tree_revision_and_missing_support_backfills(tmp_path: Path):

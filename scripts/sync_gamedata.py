@@ -1334,7 +1334,7 @@ def _refresh_skill_support_rpn_tables(
 
     removed_low: set[str] = set()
     if str(target_patch).strip().startswith("1.0"):
-        from poe2brain.pob.audit_patch_rules import _POB2_1_0_REMOVED_SUPPORTS
+        from poe2brain.ninja.heatmap import _POB2_1_0_REMOVED_SUPPORTS
 
         removed_low.update(name.strip().lower() for name in _POB2_1_0_REMOVED_SUPPORTS)
         for (rem_name,) in cur.execute(
@@ -1453,9 +1453,8 @@ def _refresh_patch_drops(
     cur: sqlite3.Cursor, bundled_dir: Path, pob_data_dir: Path, fts: list[tuple]
 ) -> None:
     """Add newly enabled drops missing from the older direct client export."""
+    from gamedata.currency_parsers import parse_omen_rule
     from gamedata.ee2_parsers import _OmenText
-
-    from poe2brain.crafting.mechanics import parse_omen_rule
 
     for name, rarity, desc in cur.execute(
         "SELECT name, applies_to_rarities, description FROM crafting_levers WHERE category='omen'"

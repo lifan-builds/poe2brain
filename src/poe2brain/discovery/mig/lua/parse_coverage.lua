@@ -5,7 +5,7 @@
 -- (ok | partial | nil | error). Run with the PoB2 `src/` directory as the working directory.
 
 -- HeadlessWrapper clears the global `arg`, so capture the script arguments first. The LuaJIT
--- CLI sets both `arg` and `...`; the Windows lua51.dll host (poe2brain.pob.win_luajit) sets `arg`.
+-- CLI sets both `arg` and `...`; embedded Lua hosts set `arg`.
 local ARGS = arg and { arg[1], arg[2] } or { ... }
 local inPath, outPath = ARGS[1], ARGS[2]
 dofile("HeadlessWrapper.lua")

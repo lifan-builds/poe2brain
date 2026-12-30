@@ -31,8 +31,8 @@ def run_cmd(
         int | None, typer.Option("--top-k", min=1, help="Hypotheses to return.")
     ] = None,
     no_pob2: Annotated[
-        bool, typer.Option("--no-pob2", help="Skip local PoB2 weapon restrictions and blind spots.")
-    ] = False,
+        bool, typer.Option("--no-pob2", help="Skip PoB2 weapon restrictions and blind spots.")
+    ] = True,
     json_output: JsonOpt = False,
 ) -> None:
     """Rank mechanic hypotheses from a snapshot file or the local database (--live)."""
