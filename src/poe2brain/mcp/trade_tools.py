@@ -914,6 +914,8 @@ def execute_price_check(
             out["clean_base"] = base.model_dump(mode="json", exclude={"sample_listings"})
         if fit.get("verdict") == "upgrade":
             out["verdict"] = "equip"
+        elif fit.get("verdict") == "trade_off":
+            out["verdict"] = "trade_off"
         elif not swap.is_brick and res.craft_verdict == "slam_or_craft":
             out["verdict"] = "craft"
         else:
