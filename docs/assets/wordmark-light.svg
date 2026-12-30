@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 476 88" width="476" height="88" role="img" aria-label="poe2brain — 15-tool Path of Exile 2 companion MCP pack for pob4agents">
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="44" cy="44" r="32" stroke="#d6d3cd" stroke-width="1.25"/>
+    <path d="M44 8v6M44 74v6M8 44h6M74 44h6" stroke="#b4832c" stroke-width="1.4"/>
+    <polygon points="44,17 71,44 44,71 17,44" stroke="#141210" stroke-width="1.6"/>
+    <polygon points="44,26 62,44 44,62 26,44" stroke="#9a6b1f" stroke-width="1.25" fill="#fbf7ee"/>
+    <path d="M26 44h11M51 44h11M44 26v11M44 51v11" stroke="#1e4e5f" stroke-width="1.25"/>
+    <circle cx="44" cy="44" r="5.5" fill="#b4832c" stroke="#141210" stroke-width="1.3"/>
+    <circle cx="44" cy="17" r="2.6" fill="#141210"/>
+    <circle cx="71" cy="44" r="2.6" fill="#1e4e5f"/>
+    <circle cx="44" cy="71" r="2.6" fill="#141210"/>
+    <circle cx="17" cy="44" r="2.6" fill="#1e4e5f"/>
+  </g>
+  <g font-family="system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+    <text x="94" y="48" font-size="38" font-weight="700" letter-spacing="-1.1" fill="#141210">poe<tspan fill="#9a6b1f">2</tspan><tspan font-weight="500">brain</tspan></text>
+    <line x1="95" y1="58" x2="296" y2="58" stroke="#d6d3cd" stroke-width="1"/>
+    <line x1="95" y1="58" x2="152" y2="58" stroke="#b4832c" stroke-width="1.6"/>
+    <text x="95" y="76" font-size="13.5" font-weight="400" fill="#57534e">15-tool Path of Exile 2 companion MCP pack for pob4agents</text>
+  </g>
+</svg>

@@ -1,0 +1,78 @@
+# poe2brain
+
+> Lean 15-tool Path of Exile 2 (Patch 1.0 / Conquerors of Wraeclast) companion Tool & MCP pack paired with `Path-of-Agents/pob4agents` (`pob2`). Pure Python, zero bundled PoB2 Lua engine, zero `POESESSID`, strictly out-of-game.
+
+Use `Path-of-Agents/pob4agents` (`pob2 >= 0.3.0`, PoE2 `1_0` tree) for headless PoB2 LuaJIT calculation, DPS/EHP what-if simulation, craft odds, and Trade2 queries. Use `poe2brain` alongside it for the 15 zero-collision companion MCP tools: build-aware milestone diff loot filters, live-priced upgrade & craft EV rankings with farming hours, poe.ninja meta & timelines, live market economy, currency/Gold arbitrage, Atlas farming Div/hr, synced PoE2 1.0 SQLite + FTS5 gamedata, and grounded mechanic combo discovery.
+
+## Dual-Stack Setup
+
+- Check readiness: `uvx poe2brain status --json` and `uv run poe2 doctor --json` (verifies `pob4agents >= 0.3.0` + PoE2 `1_0` tree compatibility).
+- One-command dual-MCP config (0 tool collisions across 10 `pob4agents` + 15 `poe2brain` tools):
+  - `uv run poe2 setup-mcp --with-pob4agents --client cursor --client claude`
+  - `uv run poe2 setup-mcp --with-pob4agents --client generic --dry-run`
+  - `uv run poe2 setup-mcp --with-pob4agents --pob4agents-url http://127.0.0.1:38420/mcp --client generic`
+- Supported clients: `cursor`, `claude`, `claude-desktop`, `antigravity`, `codex`, `trae`, `cherry`, `opencode`, `generic`.
+- MCP entry point: `poe2brain-mcp` (`uvx poe2brain-mcp`). Registry name: `io.github.lifan-builds/poe2brain`.
+
+## Canonical 5-Step Dual-Stack Workflow
+
+1. **Meta & Character Pull (`poe2brain`)**: `poe2_status` -> `poe2_ninja_search` / `poe2_meta_ladder` -> `poe2_ninja_character(probe_timeline=true)` -> verified PoB2 share code + weekly timeline.
+2. **Headless PoB2 Simulation (`pob4agents`)**: `poe2_import_build`, `poe2_diagnose_build`, `poe2_what_if`, `poe2_craft_and_item`, `pob2 trade shopping-list --json`, `pob2 craft plan --json` (`plan-v2`).
+3. **Live Pricing, Craft EV & Farming Hours (`poe2brain`)**: `poe2_evaluate_upgrades` ingests `shopping_list`, `craft_plan` (`plan-v2`), or DPS/EHP `candidates` -> live Divine/Exalt/Omen/Essence prices, DPS-per-Divine, EHP-per-Divine, Expected/P63/P80/P90 craft cost vs buy verdicts, and `hours_to_fund` from live `poe2_farming_strategy` Div/hr rates.
+4. **Combo Discovery & Verification (`poe2brain` -> `pob4agents`)**: `poe2_discover_combos` emits MIG M1-M5 hypotheses & structural detector hits with runnable `pob2 ground` / `pob2 what-if` verification snippets; fund upgrades via `poe2_farming_strategy` and `poe2_scan_arbitrage`.
+5. **Next-Milestone Diff Filter (`poe2brain`)**: `poe2_filter_generate(build_profile=..., milestone_profile=...)` (or `poe2_filter_restyle`) -> `poe2_filter_validate` to highlight only next-tier bases, chase uniques, omens, and resist/stat gaps.
+
+## The 15 Companion MCP Tools
+
+### Loot Filters
+- `poe2_filter_presets`: List themes, strictness tiers, soundpack styles, and detected PoE2 filter directory.
+- `poe2_filter_generate`: Compile a validated PoE2 1.0 `.filter` from live/offline prices, theme, CVD-safe palette, synthesized soundpack, PoB XML/archetype, `build_profile`, or `milestone_profile` next-milestone diff.
+- `poe2_filter_restyle`: Non-destructive fork/restyle of NeverSink or local `.filter` with `build_profile`/`milestone_profile` tailoring and base healing.
+- `poe2_filter_validate`: Validate any `.filter` file or text against PoE2 1.0 BaseTypes, Classes, and grammar.
+
+### poe.ninja Meta & Characters
+- `poe2_ninja_snapshots`: Live SC/HC/SSF/HCSSF snapshot health and time-machine labels.
+- `poe2_ninja_search`: Search builds by preset (`sleeper`, `zoom_mapper`, `league_start`, `boss_killer`, `hc_tank`), class, ascendancy, skill, support, unique, keystone, with `!` negation.
+- `poe2_ninja_character`: Fetch character PoB/URL summary or binary-search weekly progression timeline (`probe_timeline=true`).
+
+### Economy, Upgrade EV, Arbitrage & Farming
+- `poe2_market_economy`: Live Exalted/Divine rates, item quotes, 7d history, movers/spreads scan, daily replay, or pinnacle boss ticket EV.
+- `poe2_evaluate_upgrades`: Directly ingest `pob2 trade shopping-list --json`, `pob2 craft plan --json` (`plan-v2`), or DPS/EHP deltas -> live prices, Omen/Essence craft EV (`mean`/`P63`/`P80`/`P90`), buy-vs-craft verdicts, and `hours_to_fund`.
+- `poe2_scan_arbitrage`: Currency exchange spreads, conversion recipes, multi-hop currency chains, and Gold-disciplined compounding ladders.
+- `poe2_farming_strategy`: Rank day1/early/mid/endgame Atlas farming strategies with live Div/hr estimates and optional Atlas passive plans.
+
+### Knowledge, Discovery & Runtime
+- `poe2_search_knowledge`: Search synced PoE2 1.0 SQLite + FTS5 gamedata (6 locales: en, zh-CN, zh-TW, ru, ko, ja), official patch feed, or community wiki.
+- `poe2_meta_ladder`: Aggregate ladder ascendancy shares and live economy demand signals.
+- `poe2_discover_combos`: MIG M1-M5 mechanic combo discovery and structural SQLite detectors with runnable `pob2 ground` / `pob2 what-if` snippets.
+- `poe2_status`: Report dual-stack readiness (`pob4agents >= 0.3.0` + `1_0` tree), bundled SQLite status, target patch, default league, and observed GGG rate limits.
+
+## Key CLI Pipelines
+
+All `poe2` commands support `--json` and token-governance flags (`--compact`, `--fields`, `--json-out`, `--max-bytes`, `--full`):
+
+- `uv run poe2 status --json`
+- `uv run poe2 doctor --json`
+- `uv run poe2 setup-mcp --with-pob4agents --client generic --dry-run`
+- `uv run poe2 filter generate --build-profile current.json --milestone-profile next_milestone.json --out next.filter`
+- `pob2 trade shopping-list --target main --json | uv run poe2 econ evaluate - --stage mid --json`
+- `pob2 craft plan --base "Gemini Bow" --ilvl 82 --want "increased Physical Damage" --buy-price 1000 --json | uv run poe2 econ evaluate - --json`
+- `uv run poe2 econ arbitrage --budget 5d --gold 80000 --json`
+- `uv run poe2 econ farming --stage mid --json`
+- `uv run poe2 discover run --live --top-k 15 --json`
+
+## Documentation & Specs
+
+- [README.md](README.md): English overview, dual-stack architecture, quickstart, and 15-tool reference.
+- [README_ZH.md](README_ZH.md): Simplified Chinese overview and quickstart.
+- [.agents/skills/poe2brain/SKILL.md](.agents/skills/poe2brain/SKILL.md): MIT-licensed agent skill instructions.
+- [src/poe2brain/mcp/discovery.json](src/poe2brain/mcp/discovery.json): Canonical MCP initialize payload and JSON schemas for all 15 tools.
+- [docs/workflows-and-install.md](docs/workflows-and-install.md): Installation and workflow notes.
+- [docs/zh/PLAYBOOKS.md](docs/zh/PLAYBOOKS.md): Chinese tactical playbooks.
+- [ATTRIBUTION.md](ATTRIBUTION.md): GPL-3.0-only Section 7 attribution terms.
+
+## Boundaries & License
+
+- **Data contract:** Missing market/gamedata fields stay `null` (`None`), never fabricated `0.0`.
+- **ToS & safety:** Strictly out-of-game — zero `POESESSID`, zero memory inspection, zero OCR, zero input automation.
+- **License:** `GPL-3.0-only` with Section 7 attribution terms ([ATTRIBUTION.md](ATTRIBUTION.md)); `.agents/skills/poe2brain/` is MIT-licensed. Historical pre-Route-2 archive at git tag `archive/pre-route2-full`.
