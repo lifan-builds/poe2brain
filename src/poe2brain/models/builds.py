@@ -763,9 +763,13 @@ class CharacterTimelineReport(Poe2Model):
 
 
 class ItemUpgradeDiff(Poe2Model):
-    """The full_dps fields use the FullDPS group total or the selected skill's effective DPS."""
+    """The full_dps fields use the FullDPS group total or the selected skill's effective DPS.
+
+    Every value, before and after, belongs to `weapon_set`: the set of the weapon slot that is
+    checked, else the set the loaded build is calculated in."""
 
     equipment_slot: str
+    weapon_set: int | None = None
     candidate_label: str | None = None
     candidate_item_text: str | None = None
     item_fit: dict[str, Any] | None = None
@@ -799,6 +803,7 @@ class ItemUpgradeDiff(Poe2Model):
     elemental_max_hit_delta: float = 0.0
     chaos_max_hit_delta: float = 0.0
     resist_deltas: dict[str, float] = Field(default_factory=dict)
+    loses_main_skill: bool = False
     dps_per_exalted: float | None = None
     ehp_per_exalted: float | None = None
     warnings: list[str] = Field(default_factory=list)

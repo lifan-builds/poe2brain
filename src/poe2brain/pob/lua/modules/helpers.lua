@@ -1012,6 +1012,83 @@ return function(ctx)
 		return ws ~= nil and ws ~= (tonumber(activeSet) or 1)
 	end
 
+	local function selectedGem(group)
+		local skill = group.displaySkillList and group.displaySkillList[group.mainActiveSkill or 1]
+		return skill and skill.activeEffect.srcInstance or group.gemList[1]
+	end
+
+	local function isSupport(gem)
+		local effect = gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect
+		return effect and effect.support
+	end
+
+	local function gemName(gem)
+		return gem.gemData and gem.gemData.name or gem.nameSpec or gem.skillId
+	end
+
+	-- PoB2 crashes when an enabled minion main skill is not usable in the calculated weapon set
+	-- (granted by another set's weapon, or limited to that set). Returns the group to measure instead:
+	-- that skill in this set, else the first usable group (false without one), and for another skill
+	-- the names of the main and the measured skill. nil keeps the main skill.
+	function ctx.minionGroupForWeaponSet(build, weaponSet)
+		local groups, flag = build.skillsTab.socketGroupList, "set" .. weaponSet
+		local main, skill = groups[build.mainSocketGroup], build.calcsTab.mainEnv.player.mainSkill
+		if not (main and main.enabled and skill and skill.minion) or main[flag] ~= false then return nil end
+		local mainGem = skill.activeEffect.srcInstance or main.gemList[1]
+		local fallback, fallbackGem
+		for i, group in ipairs(groups) do
+			local gem = group.gemList[1] and selectedGem(group)
+			if gem and gem.enabled and not isSupport(gem) and group.enabled and group[flag] ~= false then
+				if gem.skillId == mainGem.skillId then return i end
+				if not fallback then fallback, fallbackGem = i, gem end
+			end
+		end
+		return fallback or false, gemName(mainGem), fallback and gemName(fallbackGem)
+	end
+
+	-- Whether PoB2 takes the off-hand item away when `item` goes into the main hand slot.
+	local function displacesOffhand(tab, slotName, item, offhand, offhandSlot)
+		local key = "poe2brainCandidate"
+		tab.items[key] = item
+		local set = setmetatable({ [slotName] = { selItemId = key } }, { __index = tab.activeItemSet })
+		local ok, fits = pcall(tab.IsItemValidForSlot, tab, offhand, offhandSlot, set)
+		tab.items[key] = nil
+		return ok and not fits
+	end
+
+	-- Name of the group's skill if it goes away with the replaced item, and whether the character
+	-- has no other source of it. A granted group does not survive without its grant.
+	function ctx.skillLostWithItem(build, groupIndex, slotName, previous, item)
+		local tab, groups = build.itemsTab, build.skillsTab.socketGroupList
+		local group = groups[groupIndex]
+		local offhandSlot = slotName:gsub("^Weapon 1", "Weapon 2")
+		local offhand = offhandSlot ~= slotName and tab.items[tab.slots[offhandSlot].selItemId]
+		if offhand and not displacesOffhand(tab, slotName, item, offhand, offhandSlot) then offhand = nil end
+		-- An off-hand shared with another weapon set stays there.
+		local function isGone(g)
+			return previous and g.source == previous.modSource
+				or offhand and g.source == offhand.modSource and g.slot == offhandSlot
+		end
+		if not (group and isGone(group) and (group.slot == slotName or group.slot == offhandSlot)) then return nil end
+		for _, grant in ipairs(item.grantedSkills) do
+			if grant.skillId == group.gemList[1].skillId then return nil end
+		end
+		local gem = selectedGem(group)
+		local flag = "set" .. (ctx.slotWeaponSetNumber(slotName) or build.calcsTab.mainEnv.weaponSet)
+		local last = true
+		for _, other in ipairs(groups) do
+			if not isGone(other) and other.enabled then
+				for _, otherGem in ipairs(other.gemList) do
+					if otherGem.skillId == gem.skillId and otherGem.enabled then
+						if other[flag] ~= false then return nil end
+						last = false
+					end
+				end
+			end
+		end
+		return gemName(gem), last
+	end
+
 	ctx.jsonObj = jsonObj
 	ctx.getWeaponSetCount = getWeaponSetCount
 	ctx.getActiveWeaponSet = getActiveWeaponSet

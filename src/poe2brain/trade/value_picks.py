@@ -3110,7 +3110,7 @@ def _evaluate_pob_deltas(
             gain_pct = dps_pct
             gain_delta = dps_delta
 
-        is_brick = bool(row.get("is_brick")) or any(
+        is_brick = bool(row.get("is_brick") or row.get("mainSkillLost")) or any(
             w.startswith(("Unmet ", "Insufficient Spirit")) for w in warns
         )
         if not is_brick and before_map and after_map:

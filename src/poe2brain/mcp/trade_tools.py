@@ -847,6 +847,8 @@ def execute_import_text(item_text: str, slot: str) -> dict[str, Any]:
             row["ehp_delta"] = delta.get("TotalEHP")
         if row["dps_delta"] is None or row["ehp_delta"] is None:
             row["error"] = "Incomplete PoB2 comparison"
+        elif result.get("mainSkillLost"):
+            row["error"] = f"Loses the main skill {result['mainSkillLost']}"
         elif any(w.startswith(("Unmet ", "Insufficient Spirit")) for w in result["warnings"]):
             row["error"] = "Unmet build requirements"
 

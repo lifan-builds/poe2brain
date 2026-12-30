@@ -413,7 +413,8 @@ def _to_item_upgrade_diff(
                     f"({a_req_i} required, {a_have_i} available)"
                 )
 
-    is_brick = breaks_spirit or uncaps_resists or breaks_attrs
+    loses_main_skill = bool(raw.get("mainSkillLost"))
+    is_brick = breaks_spirit or uncaps_resists or breaks_attrs or loses_main_skill
 
     cand_info = raw.get("candidate") or {}
     raw_label = raw.get("label") or cand_info.get("name") or raw.get("id")
@@ -425,6 +426,7 @@ def _to_item_upgrade_diff(
 
     return ItemUpgradeDiff(
         equipment_slot=str(raw.get("targetSlot") or "Unknown"),
+        weapon_set=raw.get("weaponSet"),
         candidate_label=label,
         candidate_item_text=item_text,
         price_exalted=price_exalted,
@@ -458,6 +460,7 @@ def _to_item_upgrade_diff(
             "lightning": float(delta.get("LightningResist") or 0.0),
             "chaos": float(delta.get("ChaosResist") or 0.0),
         },
+        loses_main_skill=loses_main_skill,
         dps_per_exalted=dps_per_ex,
         ehp_per_exalted=ehp_per_ex,
         warnings=warnings,
@@ -1046,7 +1049,10 @@ def _mod_fit(mod: ParsedMod) -> dict[str, Any]:
 
 
 def _item_fit(diff: ItemUpgradeDiff, item: ParsedItem | None) -> dict[str, Any]:
-    """Mixed DPS/EHP changes are sidegrades. A broken requirement overrides gains."""
+    """Mixed DPS/EHP changes are sidegrades.
+
+    A broken requirement or a lost main skill overrides gains.
+    """
     changes = {"DPS": diff.full_dps_pct, "EHP": diff.total_ehp_pct}
     driver = max(changes, key=lambda key: abs(changes[key]))
     low, high = min(changes.values()), max(changes.values())

@@ -714,11 +714,12 @@ return function(ctx)
 		return warnings
 	end
 
-	local function measureEquippedReplacement(slotName, item, weaponSet)
+	local function measureEquippedReplacement(slotName, item, weaponSet, mainGroup)
 		local saved, name = ctx.saveEngineToXML(), ctx.build.buildName
 		local ok, result = pcall(function()
 			local build = ctx.build
 			if weaponSet then ctx.setActiveWeaponSet(build, weaponSet) end
+			if mainGroup then build.mainSocketGroup = mainGroup end
 			build.itemsTab:AddItem(item, true)
 			ctx.equipWithGrants(build.itemsTab.slots[slotName], item)
 			ctx.refreshBuild()
@@ -840,14 +841,31 @@ return function(ctx)
 		local activeSet = ctx.getActiveWeaponSet(build)
 		local alternate = weaponSet and (weaponSet ~= activeSet or weaponSet ~= build.calcsTab.mainEnv.weaponSet)
 		local calcFunc, baseOut, baseStats, newOut
+		local mainGroup, mainSkill, measuredSkill
+		if alternate then mainGroup, mainSkill, measuredSkill = ctx.minionGroupForWeaponSet(build, weaponSet) end
+		if mainGroup == false then
+			return {
+				ok = false,
+				index = index,
+				id = entry.id or tostring(index),
+				label = entry.label or dkjson.null,
+				itemName = item.name,
+				baseName = item.baseName,
+				error = string.format(
+					"Main skill %s is not usable in weapon set %d and no other skill is; add one to compare items there",
+					mainSkill, weaponSet
+				),
+			}
+		end
+		local lostSkill, lastSource = ctx.skillLostWithItem(build, mainGroup or build.mainSocketGroup, targetSlot, curItem, item)
 		if alternate then
 			-- Full DPS resolves shared socket groups from the item tab, independently of the override.
 			ctx.setActiveWeaponSet(build, weaponSet)
 			local ok, err = pcall(function()
 				calcFunc = build.calcsTab:GetMiscCalculator()
-				baseOut = calcFunc({ weaponSet = weaponSet }, true)
+				baseOut = calcFunc({ weaponSet = weaponSet, mainSocketGroup = mainGroup }, true)
 				if not equip then
-					newOut = calcFunc({ weaponSet = weaponSet, repSlotName = targetSlot, repItem = item }, true)
+					newOut = calcFunc({ weaponSet = weaponSet, mainSocketGroup = mainGroup, repSlotName = targetSlot, repItem = item }, true)
 				end
 			end)
 			ctx.setActiveWeaponSet(build, activeSet)
@@ -865,7 +883,7 @@ return function(ctx)
 			if batchCtx and batchCtx.setNodeCacheEnabled then
 				batchCtx.setNodeCacheEnabled(false)
 			end
-			newOut = measureEquippedReplacement(targetSlot, item, weaponSet)
+			newOut = measureEquippedReplacement(targetSlot, item, weaponSet, mainGroup)
 			if batchCtx then
 				batchCtx.invalidated = true
 			end
@@ -897,7 +915,28 @@ return function(ctx)
 			comp.before = selectedStats(baseOut, fields)
 			comp.after = selectedStats(newOut, fields)
 		end
+		if lostSkill then
+			-- PoB2 still calculates the lost skill. Count it as 0, so no grade or ranking uses it.
+			for _, key in ipairs({ "EffectiveDPS", "FullDPS", "TotalDPS", "CombinedDPS" }) do
+				local before = safeNum(baseStats[key], 0)
+				if comp.after[key] then comp.after[key] = 0 end
+				comp.delta[key] = -before
+				if comp.pctChange[key] then comp.pctChange[key] = before > 0 and -100 or 0 end
+			end
+		end
 		local warnings = (batchCtx and batchCtx.skipWarnings) and {} or collectSwapWarnings(baseOut, newOut, item)
+		if measuredSkill then
+			local scope = safeNum(baseOut.FullDPS, 0) > 0 and "DPS is the build's Full DPS, other skill values are for %s"
+				or "DPS before and after is for %s"
+			warnings[#warnings + 1] = string.format(
+				"Main skill %s is not usable in weapon set %d; " .. scope, mainSkill, weaponSet, measuredSkill
+			)
+		end
+		if lostSkill then
+			warnings[#warnings + 1] = string.format(
+				"%s goes away with the replaced item; its DPS after the swap counts as 0", lostSkill
+			)
+		end
 
 		return {
 			ok = true,
@@ -905,6 +944,7 @@ return function(ctx)
 			id = entry.id or tostring(index),
 			label = entry.label or item.name or tostring(index),
 			targetSlot = targetSlot,
+			weaponSet = weaponSet or build.calcsTab.mainEnv.weaponSet,
 			candidate = {
 				name = item.name or "",
 				baseName = item.baseName or "",
@@ -921,6 +961,7 @@ return function(ctx)
 			delta = comp.delta,
 			pctChange = comp.pctChange,
 			warnings = warnings,
+			mainSkillLost = not mainGroup and lastSource and lostSkill or dkjson.null,
 		}
 	end
 
