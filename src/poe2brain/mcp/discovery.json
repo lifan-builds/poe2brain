@@ -2352,7 +2352,7 @@
           },
           {
             "name": "poe2_price_check",
-            "description": "Price a paste. Set slot for PoB2 delta and verdict.",
+            "description": "Price a paste. Set slot for PoB2 delta and verdict. Gear is compared with items its buyers can use (match_level, match_attributes); own_account (default env POE2BRAIN_PLAYER_ACCOUNT) keeps the player's listings out.",
             "inputSchema": {
               "properties": {
                 "item_text": {
@@ -2373,6 +2373,17 @@
                   "type": "boolean"
                 },
                 "slot": {
+                  "type": "string"
+                },
+                "match_level": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "match_attributes": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "own_account": {
                   "type": "string"
                 }
               },
@@ -2607,6 +2618,17 @@
                   "type": "boolean"
                 },
                 "compare_to": {
+                  "type": "string"
+                },
+                "match_level": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "match_attributes": {
+                  "default": true,
+                  "type": "boolean"
+                },
+                "own_account": {
                   "type": "string"
                 }
               },
