@@ -43,7 +43,7 @@
           },
           {
             "name": "poe2_filter_generate",
-            "description": "Generate a build-aware PoE2 filter from prices, PoB XML, or `pob4agents` JSON.",
+            "description": "Generate a PoE2 filter from prices, PoB XML, `build_profile`, or `milestone_profile` diff.",
             "inputSchema": {
               "properties": {
                 "strictness": {
@@ -110,6 +110,12 @@
                   }
                 },
                 "build_profile": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
+                },
+                "milestone_profile": {
                   "type": [
                     "object",
                     "string"
@@ -197,7 +203,7 @@
           },
           {
             "name": "poe2_filter_restyle",
-            "description": "NeverSink tier/file. base_only=false injects live prices and build_profile highlights.",
+            "description": "NeverSink tier/file. base_only=false injects live prices, build_profile, or milestone.",
             "inputSchema": {
               "properties": {
                 "source": {
@@ -264,6 +270,12 @@
                   }
                 },
                 "build_profile": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
+                },
+                "milestone_profile": {
                   "type": [
                     "object",
                     "string"
@@ -574,7 +586,7 @@
           },
           {
             "name": "poe2_evaluate_upgrades",
-            "description": "Rank `pob4agents` DPS/EHP upgrades per Divine and price multi-step craft/omen EV live.",
+            "description": "Rank upgrades, ingest `pob2` shopping-list/craft plan JSON, and estimate farming hours.",
             "inputSchema": {
               "properties": {
                 "candidates": {
@@ -584,6 +596,9 @@
                   "type": "array"
                 },
                 "craft_plan": {
+                  "type": "object"
+                },
+                "shopping_list": {
                   "type": "object"
                 },
                 "budget": {
@@ -610,6 +625,19 @@
                     "cost"
                   ],
                   "type": "string"
+                },
+                "farming_stage": {
+                  "default": "mid",
+                  "enum": [
+                    "day1",
+                    "early",
+                    "mid",
+                    "endgame"
+                  ],
+                  "type": "string"
+                },
+                "farming_div_per_hour": {
+                  "type": "number"
                 },
                 "league": {
                   "type": "string"
@@ -971,7 +999,7 @@
           },
           {
             "name": "poe2_filter_generate",
-            "description": "Generate a build-aware PoE2 filter from prices, PoB XML, or `pob4agents` JSON.",
+            "description": "Generate a PoE2 filter from prices, PoB XML, `build_profile`, or `milestone_profile` diff.",
             "inputSchema": {
               "properties": {
                 "strictness": {
@@ -1038,6 +1066,12 @@
                   }
                 },
                 "build_profile": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
+                },
+                "milestone_profile": {
                   "type": [
                     "object",
                     "string"
@@ -1125,7 +1159,7 @@
           },
           {
             "name": "poe2_filter_restyle",
-            "description": "NeverSink tier/file. base_only=false injects live prices and build_profile highlights.",
+            "description": "NeverSink tier/file. base_only=false injects live prices, build_profile, or milestone.",
             "inputSchema": {
               "properties": {
                 "source": {
@@ -1192,6 +1226,12 @@
                   }
                 },
                 "build_profile": {
+                  "type": [
+                    "object",
+                    "string"
+                  ]
+                },
+                "milestone_profile": {
                   "type": [
                     "object",
                     "string"
@@ -1502,7 +1542,7 @@
           },
           {
             "name": "poe2_evaluate_upgrades",
-            "description": "Rank `pob4agents` DPS/EHP upgrades per Divine and price multi-step craft/omen EV live.",
+            "description": "Rank upgrades, ingest `pob2` shopping-list/craft plan JSON, and estimate farming hours.",
             "inputSchema": {
               "properties": {
                 "candidates": {
@@ -1512,6 +1552,9 @@
                   "type": "array"
                 },
                 "craft_plan": {
+                  "type": "object"
+                },
+                "shopping_list": {
                   "type": "object"
                 },
                 "budget": {
@@ -1538,6 +1581,19 @@
                     "cost"
                   ],
                   "type": "string"
+                },
+                "farming_stage": {
+                  "default": "mid",
+                  "enum": [
+                    "day1",
+                    "early",
+                    "mid",
+                    "endgame"
+                  ],
+                  "type": "string"
+                },
+                "farming_div_per_hour": {
+                  "type": "number"
                 },
                 "league": {
                   "type": "string"

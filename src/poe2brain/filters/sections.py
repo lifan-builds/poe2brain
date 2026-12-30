@@ -622,98 +622,101 @@ def emit_override_blocks(
             )
 
     if build_context is not None:
-        top_weapons, top_armours = _query_top_bases_for_context(
-            build_context,
-            index,
-            hidden_classes=gear_overrides.hidden_classes,
-            covered_bases=gear_overrides.covered_bases(),
-        )
         b_style = theme.tiers["build_upgrade"]
-        w_classes = [
-            c
-            for c in (build_context.weapon_filter_classes + build_context.offhand_filter_classes)
-            if c in index.valid_filter_classes and c not in gear_overrides.hidden_classes
-        ]
+        if not build_context.milestone_diff_only:
+            top_weapons, top_armours = _query_top_bases_for_context(
+                build_context,
+                index,
+                hidden_classes=gear_overrides.hidden_classes,
+                covered_bases=gear_overrides.covered_bases(),
+            )
+            w_classes = [
+                c
+                for c in (
+                    build_context.weapon_filter_classes + build_context.offhand_filter_classes
+                )
+                if c in index.valid_filter_classes and c not in gear_overrides.hidden_classes
+            ]
 
-        jewellery_classes = {"Rings", "Amulets", "Belts"} - gear_overrides.hidden_classes
-        equipped = [
-            bt
-            for bt in gear_overrides.crafting_candidates(index, build_context.equipped_bases)
-            if index.basetype_to_classes.get(bt, frozenset()) & jewellery_classes
-        ]
-        candidates = list(dict.fromkeys([*top_weapons, *top_armours, *equipped]))
-        for tier, condition, bases in (
-            ("exceptional", "Quality > 20", candidates),
-            ("sockets", "Sockets >= 2", top_weapons + top_armours),
-            ("jewellery", "ItemLevel >= 80", equipped),
-        ):
-            if bases:
+            jewellery_classes = {"Rings", "Amulets", "Belts"} - gear_overrides.hidden_classes
+            equipped = [
+                bt
+                for bt in gear_overrides.crafting_candidates(index, build_context.equipped_bases)
+                if index.basetype_to_classes.get(bt, frozenset()) & jewellery_classes
+            ]
+            candidates = list(dict.fromkeys([*top_weapons, *top_armours, *equipped]))
+            for tier, condition, bases in (
+                ("exceptional", "Quality > 20", candidates),
+                ("sockets", "Sockets >= 2", top_weapons + top_armours),
+                ("jewellery", "ItemLevel >= 80", equipped),
+            ):
+                if bases:
+                    blocks.append(
+                        _render_show_block(
+                            "build_upgrade",
+                            tier,
+                            [
+                                "Rarity <= Rare",
+                                "Corrupted False",
+                                f"BaseType == {_quote_list(bases)}",
+                                condition,
+                            ],
+                            b_style,
+                            sound_pack=sound_pack,
+                            require_custom_sounds=require_custom_sounds,
+                        )
+                    )
+
+            if top_weapons:
                 blocks.append(
                     _render_show_block(
                         "build_upgrade",
-                        tier,
+                        "pob_top_weapons_ilvl81",
                         [
-                            "Rarity <= Rare",
-                            "Corrupted False",
-                            f"BaseType == {_quote_list(bases)}",
-                            condition,
+                            "Rarity Normal Magic Rare",
+                            f"BaseType == {_quote_list(top_weapons)}",
+                            "ItemLevel >= 81",
+                        ],
+                        b_style,
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                        section_comment=(
+                            "PoB2 Build Priority ("
+                            f"{build_context.ascendancy_name or build_context.class_name or 'Slot'}"
+                            f" — {build_context.main_skill or 'Main Skill'})"
+                        ),
+                    )
+                )
+            if top_armours:
+                blocks.append(
+                    _render_show_block(
+                        "build_upgrade",
+                        "pob_top_armours_ilvl82",
+                        [
+                            "Rarity Normal Magic Rare",
+                            f"BaseType == {_quote_list(top_armours)}",
+                            "ItemLevel >= 82",
                         ],
                         b_style,
                         sound_pack=sound_pack,
                         require_custom_sounds=require_custom_sounds,
                     )
                 )
-
-        if top_weapons:
-            blocks.append(
-                _render_show_block(
-                    "build_upgrade",
-                    "pob_top_weapons_ilvl81",
-                    [
-                        "Rarity Normal Magic Rare",
-                        f"BaseType == {_quote_list(top_weapons)}",
-                        "ItemLevel >= 81",
-                    ],
-                    b_style,
-                    sound_pack=sound_pack,
-                    require_custom_sounds=require_custom_sounds,
-                    section_comment=(
-                        "PoB2 Build Priority ("
-                        f"{build_context.ascendancy_name or build_context.class_name or 'Slot'}"
-                        f" — {build_context.main_skill or 'Main Skill'})"
-                    ),
+            if w_classes:
+                blocks.append(
+                    _render_show_block(
+                        "build_upgrade",
+                        "pob_unid_tiered_weapons",
+                        [
+                            f"Class == {_quote_list(w_classes)}",
+                            "Rarity Rare",
+                            f"UnidentifiedItemTier >= {policy.min_unid_tier_build}",
+                        ],
+                        b_style,
+                        sound_pack=sound_pack,
+                        require_custom_sounds=require_custom_sounds,
+                    )
                 )
-            )
-        if top_armours:
-            blocks.append(
-                _render_show_block(
-                    "build_upgrade",
-                    "pob_top_armours_ilvl82",
-                    [
-                        "Rarity Normal Magic Rare",
-                        f"BaseType == {_quote_list(top_armours)}",
-                        "ItemLevel >= 82",
-                    ],
-                    b_style,
-                    sound_pack=sound_pack,
-                    require_custom_sounds=require_custom_sounds,
-                )
-            )
-        if w_classes:
-            blocks.append(
-                _render_show_block(
-                    "build_upgrade",
-                    "pob_unid_tiered_weapons",
-                    [
-                        f"Class == {_quote_list(w_classes)}",
-                        "Rarity Rare",
-                        f"UnidentifiedItemTier >= {policy.min_unid_tier_build}",
-                    ],
-                    b_style,
-                    sound_pack=sound_pack,
-                    require_custom_sounds=require_custom_sounds,
-                )
-            )
         if build_context.uncapped_resists:
             res_charm_map = {
                 "fire": "Ruby Charm",
@@ -757,6 +760,11 @@ def emit_override_blocks(
             profile_label = (
                 build_context.ascendancy_name or build_context.class_name or "Build"
             )
+            milestone_tag = (
+                f"Next Milestone Diff ({build_context.milestone_label})"
+                if build_context.milestone_diff_only and build_context.milestone_label
+                else None
+            )
             if target_bases:
                 blocks.append(
                     _render_show_block(
@@ -770,7 +778,11 @@ def emit_override_blocks(
                         b_style,
                         sound_pack=sound_pack,
                         require_custom_sounds=require_custom_sounds,
-                        section_comment=f"Build Profile Target Upgrade Bases ({profile_label})",
+                        section_comment=(
+                            f"{milestone_tag} — Upgrade Bases"
+                            if milestone_tag
+                            else f"Build Profile Target Upgrade Bases ({profile_label})"
+                        ),
                     )
                 )
 
@@ -787,7 +799,11 @@ def emit_override_blocks(
                         theme.tiers["s"],
                         sound_pack=sound_pack,
                         require_custom_sounds=require_custom_sounds,
-                        section_comment="Build Profile Target Chase Uniques",
+                        section_comment=(
+                            f"{milestone_tag} — Target Chase Uniques"
+                            if milestone_tag
+                            else "Build Profile Target Chase Uniques"
+                        ),
                     )
                 )
                 chance_bases = [
@@ -823,7 +839,11 @@ def emit_override_blocks(
                         theme.tiers["a"],
                         sound_pack=sound_pack,
                         require_custom_sounds=require_custom_sounds,
-                        section_comment="Build Profile Priority Omens & Crafting Currency",
+                        section_comment=(
+                            f"{milestone_tag} — Priority Omens & Crafting Currency"
+                            if milestone_tag
+                            else "Build Profile Priority Omens & Crafting Currency"
+                        ),
                     )
                 )
 

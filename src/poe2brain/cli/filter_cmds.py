@@ -225,6 +225,16 @@ def filter_generate_cmd(
             ),
         ),
     ] = None,
+    milestone_profile: Annotated[
+        str | None,
+        typer.Option(
+            "--milestone-profile",
+            help=(
+                "Next Milestone diff target (higher-tier `poe.ninja` snapshot, `probe_timeline` "
+                "JSON, `pob2` profile, or PoB2 code) to spotlight ONLY the upgrade gap."
+            ),
+        ),
+    ] = None,
     highlight_base: Annotated[
         list[str] | None,
         typer.Option(
@@ -312,6 +322,7 @@ def filter_generate_cmd(
             slot=slot,
             slots=slots,
             build_profile=build_profile,
+            milestone_profile=milestone_profile,
             highlight_bases=highlight_base,
             hide_classes=hide_class,
             min_gem_level=min_gem_level,
@@ -419,6 +430,16 @@ def filter_restyle_cmd(
             ),
         ),
     ] = None,
+    milestone_profile: Annotated[
+        str | None,
+        typer.Option(
+            "--milestone-profile",
+            help=(
+                "Next Milestone diff target (higher-tier `poe.ninja` snapshot, `probe_timeline` "
+                "JSON, `pob2` profile, or PoB2 code) to spotlight ONLY the upgrade gap."
+            ),
+        ),
+    ] = None,
     highlight_base: Annotated[
         list[str] | None,
         typer.Option(
@@ -519,6 +540,7 @@ def filter_restyle_cmd(
             slot=slot,
             slots=slots,
             build_profile=build_profile,
+            milestone_profile=milestone_profile,
             highlight_bases=highlight_base,
             hide_classes=hide_class,
             min_gem_level=min_gem_level,

@@ -27,11 +27,11 @@
 > Use [`Path-of-Agents/pob4agents`](https://github.com/Path-of-Agents/pob4agents) (`pob2`) for headless Path of Building 2 LuaJIT build calculation, DPS/EHP simulation, what-if diffs, craft odds, and Trade2 queries.
 > Pair **`poe2brain`** alongside it for the 15 zero-collision companion tools that turn raw simulation into end-to-end live-market execution:
 >
-> - **Build-Aware PoE2 Loot Filter Studio** (`build_profile` bridge accepting `pob4agents` or `poe2_ninja_character` JSON to highlight exact upgrade bases, chase uniques & chancing bases, omens/crafting currency, and resist/stat gaps — plus themes, CVD-safe palettes, custom synthesized soundpacks, NeverSink restyling & PoE2 1.0 grammar validation)
-> - **Live-Priced Upgrade & Craft EV Enricher** (`poe2_evaluate_upgrades` fuses `pob4agents` DPS/EHP deltas with live Divine/Exalt/Omen/Essence/Base prices for real **DPS-per-Divine**, **EHP-per-Divine**, and **Expected / P80 / P90 Craft Cost vs Buy** rankings)
+> - **Build-Aware PoE2 Loot Filter Studio & Next-Milestone Diff** (`build_profile` + `milestone_profile` bridge accepting `pob4agents` JSON, `poe2_ninja_character` snapshots, or `probe_timeline=true` reports to spotlight ONLY the next-tier upgrade bases, chase uniques & chancing bases, omens/crafting currency, and resist/stat gaps — plus themes, CVD-safe palettes, custom synthesized soundpacks, NeverSink restyling & PoE2 1.0 grammar validation)
+> - **Live-Priced Upgrade, Shopping-List & Craft EV Enricher + Farming Hours** (`poe2_evaluate_upgrades` directly ingests real `pob2 trade shopping-list --json` and `pob2 craft plan --json` / `plan-v2` payloads alongside DPS/EHP deltas, prices every unique/rune/omen/essence live, ranks **DPS-per-Divine**, **EHP-per-Divine**, and **Expected / P80 / P90 Craft Cost vs Buy**, and estimates **`hours_to_fund`** from live `poe2_farming_strategy` Div/hr rates)
 > - **poe.ninja Meta & Build Intelligence** (live SC/HC/SSF snapshots, build search with `!` negation/presets, character PoB fetch & time-machine timeline)
-> - **Live Economy, Currency Arbitrage & Farming Loops** (Exalted/Divine rates, item quotes, 7d history, movers scan, daily replay, pinnacle boss EV, currency-chain/Gold-ladder arbitrage, and Atlas farming strategies)
-> - **Synced Offline PoE2 1.0 Gamedata, Mechanic Combo Discovery & Dual-Stack Readiness** (SQLite + FTS5 knowledge base, 6-locale entity resolution, official patch feed, community wiki lookup, MIG M1–M5 combo hypotheses, structural detectors, and live `pob4agents` detection in `poe2_status`)
+> - **Live Economy, Currency Arbitrage & Farming Loops** (Exalted/Divine rates, item quotes, 7d history, movers scan, daily replay, pinnacle boss EV, currency-chain/Gold-ladder arbitrage, and Atlas farming strategies with live Div/hr estimates)
+> - **Synced Offline PoE2 1.0 Gamedata, Mechanic Combo Discovery & Dual-Stack Readiness** (SQLite + FTS5 knowledge base, 6-locale entity resolution, official patch feed, community wiki lookup, MIG M1–M5 combo hypotheses with runnable `pob2 ground` / `pob2 what-if` verification snippets, structural detectors, and live `pob4agents >= 0.3.0` + `1_0` tree compatibility checks in `poe2_status` & `poe2 doctor`)
 
 ---
 
@@ -50,21 +50,23 @@ uv sync
 uv run poe2 status --json
 ```
 
-### Connect to Claude Code, Cursor, Antigravity, Codex, Trae, or Cherry Studio
+### Connect to Claude Code, Cursor, Antigravity, Codex, Trae, Cherry Studio, or Generic `mcp.json`
 
 ```bash
-# Auto-configure your MCP client(s) for poe2brain
-uv run poe2 setup-mcp --client cursor --client claude
-uv run poe2 setup-mcp --client cherry --copy
+# One-command dual-MCP config (poe2brain + auto-detected pob4agents, 0 tool collisions)
+uv run poe2 setup-mcp --with-pob4agents --client cursor --client claude
+uv run poe2 setup-mcp --with-pob4agents --client generic --dry-run
+# Or pair with a running pob2-mcp Streamable HTTP endpoint:
+uv run poe2 setup-mcp --with-pob4agents --pob4agents-url http://127.0.0.1:38420/mcp --client generic
 ```
 
-Or wire both MCP servers together in your client config:
+Or wire both MCP servers together manually in your client config (requires `pob2 >= 0.3.0` with PoE2 `1_0` tree — check via `uv run poe2 doctor --json`):
 
 ```json
 {
   "mcpServers": {
     "pob4agents": {
-      "command": "pob2",
+      "command": "/path/to/pob2",
       "args": ["mcp"]
     },
     "poe2brain": {
@@ -77,11 +79,11 @@ Or wire both MCP servers together in your client config:
 
 ### Canonical 5-Step Dual-Stack Agent Workflow
 
-1. **Meta Ladder & Character Pull (`poe2brain`)**: Call `poe2_status` (`dual_stack_ready`) -> `poe2_ninja_search` / `poe2_meta_ladder` -> `poe2_ninja_character` to pull a verified PoB2 share code and progression timeline.
-2. **Headless PoB2 Simulation (`pob4agents`)**: Feed the code into `pob4agents` (`poe2_import_build`, `poe2_diagnose_build`, `poe2_what_if`, `poe2_craft_and_item`) to measure exact LuaJIT DPS/EHP deltas, resist/attribute deficits, and craft hit probabilities.
-3. **Live Economy & Craft EV Ranking (`poe2brain`)**: Pass those upgrade/craft candidates into `poe2_evaluate_upgrades` (backed by live `poe2_market_economy` Divine/Exalt/Omen/Essence prices) to rank **DPS-per-Divine**, **EHP-per-Divine**, and **Craft EV / P80 / P90 vs Buy**.
-4. **Trade2 Snipe & Funding Loop (`pob4agents` + `poe2brain`)**: Execute targeted Trade2 item searches via `pob4agents` (`poe2_trade_and_regex`) and fund the upgrades via `poe2_farming_strategy` / `poe2_scan_arbitrage`.
-5. **Build-Aware Loot Filter (`poe2brain`)**: Pass the `pob4agents` summary/items JSON (or `poe2_ninja_character` payload) directly into `poe2_filter_generate(build_profile=...)` -> `poe2_filter_validate` to highlight exact upgrade bases, chase uniques, omens, and resist/stat gap gear for that build.
+1. **Meta Ladder & Character Pull (`poe2brain`)**: Call `poe2_status` (`dual_stack_ready`) -> `poe2_ninja_search` / `poe2_meta_ladder` -> `poe2_ninja_character(probe_timeline=true)` to pull a verified PoB2 share code and progression timeline.
+2. **Headless PoB2 Simulation (`pob4agents`)**: Feed the code into `pob4agents` (`poe2_import_build`, `poe2_diagnose_build`, `poe2_what_if`, `poe2_craft_and_item`, `pob2 trade shopping-list --json`, `pob2 craft plan --json`) to measure exact LuaJIT DPS/EHP deltas, shopping lists, and craft odds.
+3. **Live Economy, Craft EV & Farming Hours (`poe2brain`)**: Pipe `shopping-list` / `craft plan` JSON or upgrade candidates directly into `poe2_evaluate_upgrades` (or `pob2 trade shopping-list --json | uv run poe2 econ evaluate - --json`) to get live prices, **DPS-per-Divine**, **Craft EV / P80 / P90 vs Buy**, and **`hours_to_fund`** from live `poe2_farming_strategy` Div/hr rates.
+4. **Combo Discovery & Verification (`poe2brain` -> `pob4agents`)**: Run `poe2_discover_combos` and execute its emitted `pob2 ground` / `pob2 what-if` snippets directly in `pob4agents`, while funding upgrades via `poe2_farming_strategy` / `poe2_scan_arbitrage`.
+5. **Next-Milestone Diff Loot Filter (`poe2brain`)**: Pass current `build_profile` + higher-tier `milestone_profile` (or a `probe_timeline=true` report) into `poe2_filter_generate(build_profile=..., milestone_profile=...)` -> `poe2_filter_validate` to spotlight ONLY the upgrade bases, chase uniques, omens, and resist/stat gaps needed for the next milestone.
 
 ---
 
@@ -92,20 +94,20 @@ All 15 tools are exposed directly on `poe2brain-mcp` (zero lazy-loader indirecti
 | Pillar | MCP Tool | Description |
 | :--- | :--- | :--- |
 | **Loot Filters** | `poe2_filter_presets` | List visual themes, strictness tiers, soundpack styles, and detected PoE2 filter folder |
-| **Loot Filters** | `poe2_filter_generate` | Compile a validated PoE2 `.filter` from live or offline prices, theme, soundpack, optional PoB XML/archetype, and `build_profile` JSON (`pob4agents` / `poe2_ninja_character`) |
-| **Loot Filters** | `poe2_filter_restyle` | Branch from NeverSink or a local `.filter` with safe non-overwrite, theme restyling, `build_profile` tailoring, and base healing |
+| **Loot Filters** | `poe2_filter_generate` | Compile a validated PoE2 `.filter` from live or offline prices, theme, soundpack, PoB XML/archetype, `build_profile` JSON, or `milestone_profile` Next-Milestone diff |
+| **Loot Filters** | `poe2_filter_restyle` | Branch from NeverSink or a local `.filter` with safe non-overwrite, theme restyling, `build_profile`/`milestone_profile` tailoring, and base healing |
 | **Loot Filters** | `poe2_filter_validate` | Validate any `.filter` file or text against live PoE2 1.0 BaseTypes, Classes, and filter grammar |
 | **poe.ninja** | `poe2_ninja_snapshots` | Inspect live poe.ninja SC/HC/SSF/HCSSF snapshot health and time-machine labels |
 | **poe.ninja** | `poe2_ninja_search` | Search builds by preset (`sleeper`, `zoom_mapper`, `league_start`, `boss_killer`, `hc_tank`), class, skill, unique, keystone, with `!` negation |
 | **poe.ninja** | `poe2_ninja_character` | Fetch a character PoB/URL summary or binary-search its weekly time-machine timeline |
 | **Economy** | `poe2_market_economy` | Look up live Exalted/Divine rates, item quotes, 7d history, movers/spreads scan, daily replay, or pinnacle boss ticket EV |
-| **Economy** | `poe2_evaluate_upgrades` | Fuse `pob4agents` DPS/EHP deltas with live market prices & Omen/Essence craft EV math (`mean`/`P63`/`P80`/`P90`) for DPS-per-Divine and buy-vs-craft rankings |
+| **Economy** | `poe2_evaluate_upgrades` | Directly ingest `pob2 trade shopping-list --json`, `pob2 craft plan --json` (`plan-v2`), or DPS/EHP deltas with live market prices, Omen/Essence craft EV (`mean`/`P63`/`P80`/`P90`), buy-vs-craft verdicts, and `hours_to_fund` from live farming Div/hr |
 | **Economy** | `poe2_scan_arbitrage` | Scan currency exchange spreads, conversion recipes, multi-hop currency chains, or Gold-disciplined compounding ladders |
-| **Economy** | `poe2_farming_strategy` | Rank league-start and endgame Atlas farming strategies with live economy prices and optional Atlas passive plans |
+| **Economy** | `poe2_farming_strategy` | Rank league-start and endgame Atlas farming strategies with live economy prices, estimated Div/hr rates, and optional Atlas passive plans |
 | **Knowledge** | `poe2_search_knowledge` | Search synced PoE2 1.0 SQLite gamedata (mechanics, gems, bases, uniques, passive tree, bosses, companions), patch feed, or community wiki |
 | **Knowledge** | `poe2_meta_ladder` | Aggregate ladder ascendancy shares and live economy demand signals |
-| **Discovery** | `poe2_discover_combos` | Run MIG M1–M5 mechanic combo discovery or structural SQLite detectors (`quality_breakpoints`, `percent_max_life_debuff`, `curse_count_scaler`, `unmodeled_spread_projectiles`) |
-| **Runtime** | `poe2_status` | Report dual-stack readiness (live `pob4agents` binary/version/engine detection), bundled SQLite DB status, target PoE2 patch, default league, and observed GGG rate limits |
+| **Discovery** | `poe2_discover_combos` | Run MIG M1–M5 mechanic combo discovery or structural SQLite detectors with ready-to-run `pob2 ground` / `pob2 what-if` verification snippets |
+| **Runtime** | `poe2_status` | Report dual-stack readiness (`pob4agents >= 0.3.0` + `1_0` tree compatibility checks), bundled SQLite DB status, target PoE2 patch, default league, and observed GGG rate limits |
 
 ---
 
@@ -116,11 +118,13 @@ Every domain also ships a fast CLI with `--json` and universal token-governance 
 ```bash
 uv run poe2 status --json
 uv run poe2 doctor --json
+uv run poe2 setup-mcp --with-pob4agents --client generic --dry-run
 uv run poe2 filter presets --json
-uv run poe2 filter generate --build-profile build_summary.json --theme forbidden_abyss --out my.filter
+uv run poe2 filter generate --build-profile current.json --milestone-profile next_milestone.json --out next.filter
 uv run poe2 ninja search --preset sleeper --limit 5
 uv run poe2 econ rates --json
-uv run poe2 econ evaluate candidates.json --budget 10d --json
+pob2 trade shopping-list --target main --json | uv run poe2 econ evaluate - --stage mid --json
+pob2 craft plan --base "Gemini Bow" --ilvl 82 --want "increased Physical Damage" --buy-price 1000 --json | uv run poe2 econ evaluate - --json
 uv run poe2 econ arbitrage --budget 5d --gold 80000 --json
 uv run poe2 econ farming --stage mid --json
 uv run poe2 wiki search "Divine Orb" --json

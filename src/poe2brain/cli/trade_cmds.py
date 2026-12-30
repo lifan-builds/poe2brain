@@ -100,8 +100,8 @@ def econ_evaluate_cmd(
         str,
         typer.Argument(
             help=(
-                "JSON string or .json file with `candidates` (pob4agents DPS/EHP deltas) "
-                "and/or `craft_plan` (omen/currency steps + hit_probability)."
+                "JSON string, .json file, or '-' (stdin) accepting `pob2 trade shopping-list "
+                "--json`, `pob2 craft plan --json`, or `poe2brain` `candidates`/`craft_plan`."
             )
         ),
     ],
@@ -116,18 +116,37 @@ def econ_evaluate_cmd(
             help="Ranking metric: composite | dps_per_divine | ehp_per_divine | cost.",
         ),
     ] = "composite",
+    stage: Annotated[
+        str,
+        typer.Option(
+            "--stage",
+            help="Farming stage for hours_to_fund benchmark: day1 | early | mid | endgame.",
+        ),
+    ] = "mid",
+    div_per_hour: Annotated[
+        float | None,
+        typer.Option(
+            "--div-per-hour",
+            help="Override farming Div/hr rate for hours_to_fund (defaults to top strategy).",
+        ),
+    ] = None,
     league: Annotated[str, typer.Option("--league", help="PoE2 league name.")] = DEFAULT_LEAGUE,
     force_refresh: Annotated[
         bool, typer.Option("--refresh", "--no-cache", help="Force live economy refresh.")
     ] = False,
     json_output: JsonOpt = False,
 ) -> None:
-    """Rank `pob4agents` upgrade candidates by DPS/EHP-per-Divine and price craft/omen EV live."""
+    """Rank upgrades, ingest `pob2` shopping-list/craft plan JSON, and estimate farming hours."""
+    import sys
+
     from poe2brain.mcp.trade_tools import execute_evaluate_upgrades
+    from poe2brain.trade.upgrade_ev import is_pob2_craft_plan, is_pob2_shopping_list
 
     def _compute() -> dict[str, Any]:
         raw = spec.strip()
-        if raw.startswith(("{", "[")):
+        if raw == "-":
+            payload = json.loads(sys.stdin.read())
+        elif raw.startswith(("{", "[")):
             payload = json.loads(raw)
         else:
             p = Path(raw).expanduser()
@@ -138,14 +157,37 @@ def econ_evaluate_cmd(
             payload = {"candidates": payload}
         if not isinstance(payload, dict):
             raise ValueError("Evaluation spec must be a JSON object or candidate list.")
+
+        candidates = payload.get("candidates")
+        craft_plan = payload.get("craft_plan")
+        shopping_list = payload.get("shopping_list")
+        if candidates is None and craft_plan is None and shopping_list is None:
+            if is_pob2_shopping_list(payload):
+                shopping_list = payload
+            elif is_pob2_craft_plan(payload):
+                craft_plan = payload
+
+        eff_league = league
+        if league == DEFAULT_LEAGUE and isinstance(shopping_list, dict):
+            sl_league = str(shopping_list.get("league") or "").strip()
+            if sl_league:
+                eff_league = sl_league
+
         return execute_evaluate_upgrades(
-            candidates=payload.get("candidates"),
-            craft_plan=payload.get("craft_plan"),
+            candidates=candidates,
+            craft_plan=craft_plan,
+            shopping_list=shopping_list,
             budget=budget or payload.get("budget"),
             dps_weight=float(payload.get("dps_weight", 1.0)),
             ehp_weight=float(payload.get("ehp_weight", 0.5)),
             sort_by=sort_by,  # type: ignore[arg-type]
-            league=league,
+            farming_stage=str(payload.get("farming_stage") or stage).strip().lower(),  # type: ignore[arg-type]
+            farming_div_per_hour=(
+                div_per_hour
+                if div_per_hour is not None
+                else payload.get("farming_div_per_hour")
+            ),
+            league=eff_league,
             force_refresh=force_refresh,
         )
 
@@ -157,12 +199,18 @@ def econ_evaluate_cmd(
             f"[bold cyan]Upgrade & Craft EV Evaluation[/bold cyan] — {data['league']} "
             f"(1 Div = {div_s})"
         )
+        if fb := data.get("farming_benchmark"):
+            console.print(
+                f"  Farming Rate : {fb['estimated_div_per_hour']:.2f} Div/hr "
+                f"({fb['strategy_name']} · stage={fb['stage']})"
+            )
         if data.get("candidates"):
             tbl = Table(title="Ranked Upgrade Candidates")
             tbl.add_column("#", justify="right")
             tbl.add_column("Candidate", style="bold")
             tbl.add_column("Path", style="cyan")
             tbl.add_column("Cost (Div)", justify="right")
+            tbl.add_column("Hrs", justify="right", style="yellow")
             tbl.add_column("DPS/Div", justify="right", style="green")
             tbl.add_column("EHP/Div", justify="right")
             for row in data["candidates"]:
@@ -170,6 +218,11 @@ def econ_evaluate_cmd(
                     f"{row['effective_cost_div']:.2f}"
                     if row.get("effective_cost_div") is not None
                     else "N/A"
+                )
+                hrs_s = (
+                    f"{row['hours_to_fund']:.2f}h"
+                    if row.get("hours_to_fund") is not None
+                    else "-"
                 )
                 dps_s = (
                     f"{row['dps_per_divine']:,.1f}"
@@ -190,16 +243,26 @@ def econ_evaluate_cmd(
                     row["name"],
                     row["recommended_acquisition"],
                     cost_s,
+                    hrs_s,
                     dps_s,
                     ehp_s,
                 )
             console.print(tbl)
+        if sl := data.get("shopping_list_summary"):
+            console.print(
+                f"  Shopping List: uniques={_price_text(sl.get('uniques_total_div'))} Div | "
+                f"consumables={_price_text(sl.get('consumables_total_div'))} Div | "
+                f"known total={_price_text(sl.get('known_total_div'))} Div "
+                f"({_price_text(sl.get('known_total_hours_to_fund'))} hrs)"
+            )
         if cp := data.get("craft_plan"):
             mean_d = _price_text(cp.get("total_mean_div"))
             p80_d = _price_text(cp.get("total_p80_div"))
             p90_d = _price_text(cp.get("total_p90_div"))
+            hrs_m = _price_text(cp.get("hours_to_fund_mean"))
             console.print(
-                f"  Craft EV ({cp['name']}): mean={mean_d} Div | P80={p80_d} Div | P90={p90_d} Div"
+                f"  Craft EV ({cp['name']}): mean={mean_d} Div ({hrs_m} hrs) | "
+                f"P80={p80_d} Div | P90={p90_d} Div"
             )
             if bvc := cp.get("buy_vs_craft"):
                 console.print(

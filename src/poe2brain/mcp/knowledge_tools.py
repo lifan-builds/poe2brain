@@ -274,6 +274,83 @@ def poe2_meta_ladder(
     )
 
 
+def _quote_cli_arg(value: str) -> str:
+    cleaned = " ".join(str(value).split()).replace('"', '\\"')
+    return f'"{cleaned}"'
+
+
+def _build_combo_pob2_verify(
+    hypothesis: dict[str, Any],
+    entities_by_eid: dict[str, dict[str, Any]],
+) -> dict[str, str]:
+    """Generate concise, runnable `pob2` ground + what-if verification snippets."""
+    core_entities = [
+        entities_by_eid[eid] for eid in hypothesis.get("core_eids", ()) if eid in entities_by_eid
+    ]
+    core_names = [str(e.get("name") or "").strip() for e in core_entities if e.get("name")]
+    tags = set(hypothesis.get("mechanism_tags") or ())
+
+    ground_terms = core_names[:3] or [str(eid) for eid in hypothesis.get("core_eids", ())[:2]]
+    ground_flags = " ".join(f"-q {_quote_cli_arg(t)}" for t in ground_terms)
+    ground_cmd = f"pob2 ground {ground_flags} --json"
+
+    kinds = {str(e.get("kind") or "").lower() for e in core_entities}
+    if any(t.startswith("M2.") for t in tags):
+        what_if_cmd = "pob2 what-if equip --weapon-swap true --json"
+    elif "M4.alt_quality_breakpoint" in tags:
+        what_if_cmd = "pob2 what-if skill --gem-group 1 --gem-index 1 --gem-quality 23 --json"
+    elif "unique" in kinds:
+        uniq = next(
+            (e for e in core_entities if str(e.get("kind") or "").lower() == "unique"),
+            None,
+        )
+        u_name = str(uniq["name"]) if uniq else core_names[0]
+        slot = str((uniq or {}).get("class_or_slot") or "Weapon 1")
+        what_if_cmd = (
+            f"pob2 item db {_quote_cli_arg(u_name)} --json && "
+            f"pob2 what-if equip --slot {_quote_cli_arg(slot)} --item-file unique.txt --json"
+        )
+    elif kinds & {"keystone", "notable", "passive", "ascendancy"}:
+        node = next(
+            (
+                e
+                for e in core_entities
+                if str(e.get("kind") or "").lower()
+                in {"keystone", "notable", "passive", "ascendancy"}
+            ),
+            None,
+        )
+        n_name = str(node["name"]) if node else core_names[0]
+        what_if_cmd = (
+            f"pob2 data tree -q {_quote_cli_arg(n_name)} --json && "
+            "pob2 what-if tree --tree-node <node_id> --json"
+        )
+    else:
+        what_if_cmd = "pob2 what-if skill --main-socket-group 1 --json"
+
+    return {"ground": ground_cmd, "what_if": what_if_cmd}
+
+
+def _build_structural_pob2_verify(detector: str, row: dict[str, Any]) -> dict[str, str]:
+    name = str(row.get("name") or "").strip() or detector
+    ground_cmd = f"pob2 ground -q {_quote_cli_arg(name)} --json"
+    if detector == "quality_breakpoints":
+        next_q = 23
+        hits = row.get("hits") or []
+        if hits and isinstance(hits[0], dict):
+            bps = hits[0].get("breakpoints") or []
+            if bps and isinstance(bps[0], dict) and bps[0].get("next_breakpoint_quality"):
+                next_q = int(bps[0]["next_breakpoint_quality"])
+        what_if_cmd = (
+            f"pob2 what-if skill --gem-group 1 --gem-index 1 --gem-quality {next_q} --json"
+        )
+    elif detector == "curse_count_scaler":
+        what_if_cmd = "pob2 what-if config --set enemyIsCursed=true --json"
+    else:
+        what_if_cmd = "pob2 what-if skill --main-socket-group 1 --json"
+    return {"ground": ground_cmd, "what_if": what_if_cmd}
+
+
 def execute_discover_combos(
     *,
     mode: Literal["combos", "structural"] = "combos",
@@ -291,13 +368,22 @@ def execute_discover_combos(
                 k: [r for r in rows if q in str(r).lower()]
                 for k, rows in data.items()
             }
-        return {"mode": "structural", "patch": POE2_PATCH, "detectors": data}
+        enriched: dict[str, list[dict[str, Any]]] = {}
+        for det_name, rows in data.items():
+            enriched[det_name] = [
+                {**r, "pob2_verify": _build_structural_pob2_verify(det_name, r)}
+                if isinstance(r, dict)
+                else r
+                for r in rows
+            ]
+        return {"mode": "structural", "patch": POE2_PATCH, "detectors": enriched}
 
     from poe2brain.discovery.generators import discover
     from poe2brain.discovery.snapshot import build_live_snapshot
 
     snap = build_live_snapshot(db_path, use_pob2=False)
-    names = {e["eid"]: e["name"] for e in snap["entities"]}
+    entities_by_eid = {e["eid"]: e for e in snap["entities"]}
+    names = {eid: e["name"] for eid, e in entities_by_eid.items()}
     doc = discover(snap, top_k=None if (query and query.strip()) else top_k, use_pob2=False)
     hypotheses = doc["hypotheses"]
     if query and query.strip():
@@ -311,7 +397,13 @@ def execute_discover_combos(
             )
             or any(q in tag.lower() for tag in h.get("mechanism_tags", ()))
         ][:top_k]
-        doc = {**doc, "hypotheses": hypotheses}
+    doc = {
+        **doc,
+        "hypotheses": [
+            {**h, "pob2_verify": _build_combo_pob2_verify(h, entities_by_eid)}
+            for h in hypotheses
+        ],
+    }
     doc["entity_names"] = {
         eid: names[eid]
         for h in doc["hypotheses"]

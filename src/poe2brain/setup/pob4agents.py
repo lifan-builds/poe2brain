@@ -13,11 +13,19 @@ from pathlib import Path
 from typing import Any
 
 from poe2brain._subprocess import windows_no_window_kwargs
+from poe2brain.models.common import parse_version_tuple
 
 POB4AGENTS_REPO = "Path-of-Agents/pob4agents"
+MIN_RECOMMENDED_POB2_VERSION = "0.3.0"
+REQUIRED_POE2_TREE_VERSION = "1_0"
 POB4AGENTS_INSTALL_HINT = (
     "Install companion PoB2 Lua engine: https://github.com/Path-of-Agents/pob4agents"
 )
+POB4AGENTS_UPGRADE_HINT = (
+    "curl -fsSL https://raw.githubusercontent.com/Path-of-Agents/pob4agents/main/install-poe2.sh"
+    " | bash  # or: pob2 update"
+)
+POB4AGENTS_BOOTSTRAP_HINT = "pob2 bootstrap --force"
 POB4AGENTS_CAPABILITIES: tuple[str, ...] = (
     "pob2_lua_sim",
     "dps_ehp_calc",
@@ -107,15 +115,31 @@ def _resolve_runtime_dir() -> Path:
     return (home / ".local" / "share" / "pob4agents2").resolve()
 
 
-def _resolve_engine_dir(runtime_dir: Path) -> tuple[Path | None, bool]:
+def _resolve_engine_dir(runtime_dir: Path) -> tuple[Path | None, bool, bool]:
     raw = os.environ.get("POB2_ENGINE_DIR", "").strip()
     candidates = [Path(raw).expanduser().resolve()] if raw else [runtime_dir / "engine"]
     for eng in candidates:
         if not eng.is_dir():
             continue
         has_launch = (eng / "PoE2" / "Launch.lua").is_file() or (eng / "Launch.lua").is_file()
-        return eng, has_launch
-    return None, False
+        has_tree_1_0 = (
+            (eng / "PoE2" / "TreeData" / REQUIRED_POE2_TREE_VERSION).is_dir()
+            or (eng / "TreeData" / REQUIRED_POE2_TREE_VERSION).is_dir()
+        )
+        return eng, has_launch, has_tree_1_0
+    return None, False, False
+
+
+def _is_version_compatible(version: str | None) -> bool:
+    if not version:
+        return False
+    parsed = parse_version_tuple(version)
+    minimum = parse_version_tuple(MIN_RECOMMENDED_POB2_VERSION)
+    if not parsed:
+        return False
+    padded_parsed = parsed + (0,) * max(0, len(minimum) - len(parsed))
+    padded_min = minimum + (0,) * max(0, len(parsed) - len(minimum))
+    return padded_parsed >= padded_min
 
 
 def _pid_alive(pid: int) -> bool:
@@ -150,7 +174,7 @@ def detect_pob4agents() -> dict[str, Any]:
     """Detect local `pob4agents` (`pob2`) CLI/engine readiness without spawning a daemon."""
     binary = _resolve_binary_path()
     runtime_dir = _resolve_runtime_dir()
-    engine_dir, engine_ready = _resolve_engine_dir(runtime_dir)
+    engine_dir, engine_ready, tree_1_0_ready = _resolve_engine_dir(runtime_dir)
     daemon_running = _check_daemon_running(runtime_dir) if runtime_dir.is_dir() else False
 
     if binary is None:
@@ -159,23 +183,48 @@ def detect_pob4agents() -> dict[str, Any]:
             "detected": False,
             "binary_path": None,
             "version": None,
+            "min_recommended_version": MIN_RECOMMENDED_POB2_VERSION,
+            "version_ok": None,
             "runtime_dir": str(runtime_dir) if runtime_dir.is_dir() else None,
             "engine_dir": str(engine_dir) if engine_dir else None,
             "engine_ready": engine_ready,
+            "tree_1_0_ready": tree_1_0_ready,
             "daemon_running": daemon_running,
             "capabilities": [],
+            "compatibility_warnings": [],
             "install_hint": POB4AGENTS_INSTALL_HINT,
         }
+
+    version = _probe_version(binary)
+    version_ok = _is_version_compatible(version)
+    warnings: list[str] = []
+    if not version_ok:
+        warnings.append(
+            f"Detected pob2 {version or 'unknown'} < {MIN_RECOMMENDED_POB2_VERSION} "
+            f"(PoE2 1.0 dual-stack requires pob2 >= {MIN_RECOMMENDED_POB2_VERSION}). "
+            f"Upgrade: {POB4AGENTS_UPGRADE_HINT}"
+        )
+    if not engine_ready:
+        warnings.append("Local pob2 PoB2 LuaJIT engine is not bootstrapped. Run: pob2 bootstrap")
+    elif not tree_1_0_ready:
+        warnings.append(
+            "Local pob2 engine lacks PoE2 1_0 passive tree data (TreeData/1_0). "
+            f"Refresh engine: {POB4AGENTS_BOOTSTRAP_HINT}"
+        )
 
     return {
         "repo": POB4AGENTS_REPO,
         "detected": True,
         "binary_path": str(binary),
-        "version": _probe_version(binary),
+        "version": version,
+        "min_recommended_version": MIN_RECOMMENDED_POB2_VERSION,
+        "version_ok": version_ok,
         "runtime_dir": str(runtime_dir) if runtime_dir.is_dir() else None,
         "engine_dir": str(engine_dir) if engine_dir else None,
         "engine_ready": engine_ready,
+        "tree_1_0_ready": tree_1_0_ready,
         "daemon_running": daemon_running,
         "capabilities": list(POB4AGENTS_CAPABILITIES),
+        "compatibility_warnings": warnings,
         "install_hint": None,
     }

@@ -136,11 +136,15 @@ class Pob4AgentsStatus(Poe2Model):
     detected: bool = False
     binary_path: str | None = None
     version: str | None = None
+    min_recommended_version: str = "0.3.0"
+    version_ok: bool | None = None
     runtime_dir: str | None = None
     engine_dir: str | None = None
     engine_ready: bool = False
+    tree_1_0_ready: bool = False
     daemon_running: bool = False
     capabilities: list[str] = Field(default_factory=list)
+    compatibility_warnings: list[str] = Field(default_factory=list)
     install_hint: str | None = None
 
 

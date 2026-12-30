@@ -390,6 +390,7 @@ def parse_build_profile(
     raw_uniques = _dedup_preserve_order(
         [
             *coerce_str_list(merged.get("target_uniques"), split_delimiters=True, dedupe=True),
+            *coerce_str_list(merged.get("unique_items"), split_delimiters=True, dedupe=True),
             *coerce_str_list(merged.get("uniques"), split_delimiters=True, dedupe=True),
             *item_uniques,
         ]
@@ -438,6 +439,8 @@ def summarize_build_tailoring(
         "level": ctx.level,
         "budget_tier": ctx.budget_tier,
         "min_ilvl": ctx.min_ilvl,
+        "milestone_diff_only": ctx.milestone_diff_only,
+        "milestone_label": ctx.milestone_label,
         "weapon_filter_classes": list(ctx.weapon_filter_classes),
         "offhand_filter_classes": list(ctx.offhand_filter_classes),
         "target_bases": list(ctx.target_bases),
@@ -448,3 +451,218 @@ def summarize_build_tailoring(
         "stat_gaps": list(ctx.stat_gaps),
         "stat_gap_bases": stat_gap_bases,
     }
+
+
+def _parse_any_milestone_input(
+    source: Mapping[str, Any] | str | Path,
+    *,
+    index: FilterGamedataIndex,
+) -> tuple[BuildFilterContext, str]:
+    """Parse a milestone spec (dict, JSON string/file, or PoB2 code/XML) into a context."""
+    if isinstance(source, Mapping):
+        ctx = parse_build_profile(source, index=index)
+        label = (
+            _first_str(source, "timemachine", "label", "character", "name")
+            or f"{ctx.ascendancy_name or ctx.class_name or 'Milestone'} Lv {ctx.level}"
+        )
+        return ctx, label
+
+    trimmed = str(source).strip()
+    if not trimmed:
+        raise ValueError("milestone_profile cannot be empty.")
+    if (
+        trimmed.startswith("{")
+        or (isinstance(source, Path) and source.suffix.lower() == ".json")
+        or ("\n" not in trimmed and trimmed.lower().endswith(".json"))
+    ):
+        raw_map = coerce_build_profile_mapping(source)
+        return _parse_any_milestone_input(raw_map, index=index)
+
+    cand = Path(trimmed).expanduser()
+    if cand.is_file():
+        content = cand.read_text(encoding="utf-8").strip()
+        if content.startswith("{"):
+            return _parse_any_milestone_input(json.loads(content), index=index)
+        ctx = extract_build_filter_context_from_xml(content, index=index)
+        return ctx, f"{ctx.ascendancy_name or ctx.class_name or cand.stem} Lv {ctx.level}"
+
+    ctx = extract_build_filter_context_from_xml(trimmed, index=index)
+    return ctx, f"{ctx.ascendancy_name or ctx.class_name or 'Milestone'} Lv {ctx.level}"
+
+
+def _extract_timeline_pair(
+    timeline_doc: Mapping[str, Any],
+    *,
+    current_ctx: BuildFilterContext | None,
+    index: FilterGamedataIndex,
+) -> tuple[BuildFilterContext, str, BuildFilterContext, str]:
+    """Resolve `(current_ctx, current_label, target_ctx, target_label)` from a timeline report."""
+    raw_points = timeline_doc.get("probed_points")
+    if not isinstance(raw_points, Sequence) or isinstance(raw_points, (str, bytes)):
+        raise ValueError("Timeline milestone report must contain `probed_points`.")
+    avail = [p for p in raw_points if isinstance(p, Mapping) and p.get("available")]
+    if not avail:
+        raise ValueError("Timeline milestone report has no available snapshots to diff.")
+
+    by_label = {str(p.get("label") or ""): p for p in avail if p.get("label")}
+    if current_ctx is not None:
+        cur_label = (
+            f"{current_ctx.ascendancy_name or current_ctx.class_name or 'Current'} "
+            f"Lv {current_ctx.level}"
+        )
+        # Pick first timeline point strictly ahead of current level, else stepping stone/latest.
+        ahead = [
+            p
+            for p in avail
+            if isinstance(p.get("level"), (int, float)) and int(p["level"]) > current_ctx.level
+        ]
+        if ahead:
+            target_pt = ahead[0]
+        else:
+            step_lbl = str(timeline_doc.get("stepping_stone_label") or "")
+            latest_lbl = str(timeline_doc.get("latest_available_label") or "")
+            target_pt = by_label.get(step_lbl) or by_label.get(latest_lbl) or avail[-1]
+        tgt_ctx, tgt_label = _parse_any_milestone_input(target_pt, index=index)
+        return current_ctx, cur_label, tgt_ctx, str(target_pt.get("label") or tgt_label)
+
+    # No explicit current build: diff earliest available -> stepping_stone (or next/latest).
+    if len(avail) < 2:
+        raise ValueError(
+            "Provide `build_profile` alongside `milestone_profile`, or a timeline with >= 2 "
+            "available snapshots."
+        )
+    earliest_lbl = str(timeline_doc.get("earliest_available_label") or "")
+    cur_pt = by_label.get(earliest_lbl) or avail[0]
+    step_lbl = str(timeline_doc.get("stepping_stone_label") or "")
+    latest_lbl = str(timeline_doc.get("latest_available_label") or "")
+    tgt_pt = by_label.get(step_lbl) if (step_lbl and step_lbl != cur_pt.get("label")) else None
+    if tgt_pt is None:
+        later = [p for p in avail if p is not cur_pt]
+        tgt_pt = (
+            by_label.get(latest_lbl)
+            if (latest_lbl and latest_lbl != cur_pt.get("label"))
+            else later[-1]
+        )
+    cur_ctx, cur_lbl = _parse_any_milestone_input(cur_pt, index=index)
+    tgt_ctx, tgt_lbl = _parse_any_milestone_input(tgt_pt, index=index)
+    return (
+        cur_ctx,
+        str(cur_pt.get("label") or cur_lbl),
+        tgt_ctx,
+        str(tgt_pt.get("label") or tgt_lbl),
+    )
+
+
+def build_milestone_diff_context(
+    current_ctx: BuildFilterContext | None,
+    milestone_profile: Mapping[str, Any] | str | Path,
+    *,
+    index: FilterGamedataIndex | None = None,
+) -> tuple[BuildFilterContext, dict[str, Any]]:
+    """Build a focused Next Milestone diff `BuildFilterContext` for only the upgrade gap."""
+    idx = index or get_filter_gamedata_index()
+
+    parsed_map: Mapping[str, Any] | None = None
+    if isinstance(milestone_profile, Mapping):
+        parsed_map = milestone_profile
+    elif isinstance(milestone_profile, Path) and milestone_profile.suffix.lower() == ".json":
+        parsed_map = coerce_build_profile_mapping(milestone_profile)
+    elif isinstance(milestone_profile, str):
+        s = milestone_profile.strip()
+        if s.startswith("{") or ("\n" not in s and s.lower().endswith(".json")):
+            parsed_map = coerce_build_profile_mapping(s)
+
+    if parsed_map is not None and isinstance(parsed_map.get("probed_points"), Sequence):
+        cur_ctx, cur_label, tgt_ctx, tgt_label = _extract_timeline_pair(
+            parsed_map, current_ctx=current_ctx, index=idx
+        )
+    else:
+        tgt_ctx, tgt_label = _parse_any_milestone_input(
+            parsed_map if parsed_map is not None else milestone_profile, index=idx
+        )
+        cur_ctx = current_ctx or BuildFilterContext(
+            class_name=tgt_ctx.class_name,
+            ascendancy_name=tgt_ctx.ascendancy_name,
+            level=max(1, tgt_ctx.level - 10),
+            main_skill=tgt_ctx.main_skill,
+        )
+        cur_label = (
+            f"{cur_ctx.ascendancy_name or cur_ctx.class_name or 'Current'} Lv {cur_ctx.level}"
+        )
+
+    cur_bases_ci = {b.lower() for b in _resolve_live_basetypes(cur_ctx.equipped_bases, idx)}
+    tgt_all_bases = _resolve_live_basetypes(
+        _dedup_preserve_order([*tgt_ctx.target_bases, *tgt_ctx.equipped_bases]),
+        idx,
+    )
+    upgrade_bases = [b for b in tgt_all_bases if b.lower() not in cur_bases_ci]
+    already_equipped_bases = [b for b in tgt_all_bases if b.lower() in cur_bases_ci]
+
+    cur_uniques_ci = {u.lower() for u in cur_ctx.target_uniques}
+    new_target_uniques = [
+        u for u in tgt_ctx.target_uniques if u.lower() not in cur_uniques_ci
+    ]
+    already_owned_uniques = [
+        u for u in tgt_ctx.target_uniques if u.lower() in cur_uniques_ci
+    ]
+    new_unique_bases, new_unique_map = resolve_unique_bases(new_target_uniques, idx)
+
+    crafting_items = _resolve_live_basetypes(
+        _dedup_preserve_order(
+            [*tgt_ctx.target_crafting_items, *cur_ctx.target_crafting_items]
+        ),
+        idx,
+    )
+    resist_gaps = _dedup_preserve_order(
+        [*cur_ctx.uncapped_resists, *tgt_ctx.uncapped_resists]
+    )
+    stat_gaps = _dedup_preserve_order([*cur_ctx.stat_gaps, *tgt_ctx.stat_gaps])
+
+    inferred_ilvl = 82 if tgt_ctx.level >= 90 else (81 if tgt_ctx.level >= 80 else 75)
+    min_ilvl = max(cur_ctx.min_ilvl or 0, tgt_ctx.min_ilvl or 0, inferred_ilvl)
+    budget_tier = tgt_ctx.budget_tier or (
+        "high_investment"
+        if tgt_ctx.level >= 96
+        else ("endgame" if tgt_ctx.level >= 88 else "mid")
+    )
+
+    diff_ctx = BuildFilterContext(
+        class_name=tgt_ctx.class_name or cur_ctx.class_name,
+        ascendancy_name=tgt_ctx.ascendancy_name or cur_ctx.ascendancy_name,
+        level=tgt_ctx.level,
+        main_skill=tgt_ctx.main_skill or cur_ctx.main_skill,
+        weapon_filter_classes=list(tgt_ctx.weapon_filter_classes or cur_ctx.weapon_filter_classes),
+        offhand_filter_classes=list(
+            tgt_ctx.offhand_filter_classes or cur_ctx.offhand_filter_classes
+        ),
+        preferred_armour_tags=list(tgt_ctx.preferred_armour_tags or cur_ctx.preferred_armour_tags),
+        uncapped_resists=resist_gaps,
+        equipped_bases=[],
+        target_bases=upgrade_bases,
+        target_uniques=new_target_uniques,
+        target_crafting_items=crafting_items,
+        stat_gaps=stat_gaps,
+        budget_tier=budget_tier,
+        min_ilvl=min_ilvl,
+        milestone_diff_only=True,
+        milestone_label=f"{cur_label} -> {tgt_label}",
+    )
+
+    diff_summary: dict[str, Any] = {
+        "mode": "next_milestone_diff",
+        "current_label": cur_label,
+        "target_label": tgt_label,
+        "level_delta": tgt_ctx.level - cur_ctx.level,
+        "upgrade_bases": upgrade_bases,
+        "already_equipped_bases": already_equipped_bases,
+        "new_target_uniques": new_target_uniques,
+        "new_target_uniques_resolved": new_unique_map,
+        "new_target_unique_bases": new_unique_bases,
+        "already_owned_uniques": already_owned_uniques,
+        "target_crafting_items": crafting_items,
+        "resist_gaps": resist_gaps,
+        "stat_gaps": stat_gaps,
+        "budget_tier": budget_tier,
+        "min_ilvl": min_ilvl,
+    }
+    return diff_ctx, diff_summary

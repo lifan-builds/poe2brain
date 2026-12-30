@@ -559,6 +559,27 @@ _FARMING_LOOPS: tuple[_FarmingLoopSpec, ...] = (
 )
 
 
+def _estimate_farming_div_per_hour(
+    spec: _FarmingLoopSpec,
+    *,
+    market_score: float,
+    p90_liquid_divine: float,
+    input_cost_div: float | None,
+    stage: LeagueStage,
+    build_fit_score: float | None = None,
+) -> float:
+    """Estimate live-market-scaled net Div/hr for a PoE2 farming loop."""
+    stage_base = {"day1": 1.6, "early": 2.4, "mid": 3.8, "endgame": 5.6}[stage]
+    market_speed_mult = 0.65 + 0.55 * (market_score / 100.0) + 0.30 * (spec.speed_weight - 0.5)
+    payout_lift = 1.0 + min(0.45, math.log1p(max(0.0, float(p90_liquid_divine))) / 8.0)
+    fit_mult = (
+        0.75 + 0.35 * (build_fit_score / 100.0) if build_fit_score is not None else 1.0
+    )
+    gross = stage_base * market_speed_mult * payout_lift * fit_mult
+    entry_drag = min(gross * 0.35, max(0.0, float(input_cost_div or 0.0)) * 0.5)
+    return round(max(0.5, gross - entry_drag), 2)
+
+
 def recommend_farming_strategies(
     econ: EconomyService,
     *,
@@ -626,11 +647,17 @@ def recommend_farming_strategies(
 
     # Cross-loop normalization bounds computed purely from live snapshot data
     max_log_vol = max(
-        (math.log1p(max(0.0, float(m["total_volume_divine"]))) for m in summaries.values()),
+        (
+            math.log1p(max(0.0, float(m["total_volume_divine"] or 0.0)))
+            for m in summaries.values()
+        ),
         default=1.0,
     ) or 1.0
     max_log_p90 = max(
-        (math.log1p(max(0.0, float(m["p90_liquid_divine"]))) for m in summaries.values()),
+        (
+            math.log1p(max(0.0, float(m["p90_liquid_divine"] or 0.0)))
+            for m in summaries.values()
+        ),
         default=1.0,
     ) or 1.0
 
@@ -652,8 +679,8 @@ def recommend_farming_strategies(
             input_cost_ex = None if spec.entry_tokens else 0.0
 
         # Data-driven market score (0..100) from live liquidity + p90 drop depth + 7d momentum
-        vol_norm = math.log1p(max(0.0, float(mkt["total_volume_divine"]))) / max_log_vol
-        p90_norm = math.log1p(max(0.0, float(mkt["p90_liquid_divine"]))) / max_log_p90
+        vol_norm = math.log1p(max(0.0, float(mkt["total_volume_divine"] or 0.0))) / max_log_vol
+        p90_norm = math.log1p(max(0.0, float(mkt["p90_liquid_divine"] or 0.0))) / max_log_p90
         chg_7d = mkt["volume_weighted_change_7d_pct"]
         mom_norm = (
             max(-1.0, min(1.0, float(chg_7d) / 25.0)) if chg_7d is not None else 0.0
@@ -814,6 +841,15 @@ def recommend_farming_strategies(
         exec_steps = list(spec.execution_steps)
         tablet_setup = spec.tablet_setup
         waystone_plan = spec.waystone_tier_plan
+        input_cost_div = round(input_cost_ex / div_ex, 3) if input_cost_ex is not None else None
+        est_div_per_hr = _estimate_farming_div_per_hour(
+            spec,
+            market_score=market_score,
+            p90_liquid_divine=float(mkt["p90_liquid_divine"] or 0.0),
+            input_cost_div=input_cost_div,
+            stage=stage,
+            build_fit_score=build_fit_score,
+        )
         ranked.append(
             {
                 "id": spec.id,
@@ -823,6 +859,9 @@ def recommend_farming_strategies(
                 "score": final_score,
                 "market_score": market_score,
                 "build_fit_score": build_fit_score,
+                "estimated_div_per_hour": est_div_per_hr,
+                "estimated_ex_per_hour": round(est_div_per_hr * div_ex, 1),
+                "div_per_hour_basis": "live_market_model",
                 "recommended_stages": list(spec.stages),
                 "variance": spec.variance,
                 "atlas_master": spec.atlas_master,
@@ -844,9 +883,7 @@ def recommend_farming_strategies(
                 "estimated_input_cost_exalted": (
                     round(input_cost_ex, 2) if input_cost_ex is not None else None
                 ),
-                "estimated_input_cost_divine": (
-                    round(input_cost_ex / div_ex, 3) if input_cost_ex is not None else None
-                ),
+                "estimated_input_cost_divine": input_cost_div,
                 "headline_payouts": top_items,
                 "top_payout_item": top_item["name"] if top_item else None,
                 "top_payout_divine": top_item["divine"] if top_item else None,

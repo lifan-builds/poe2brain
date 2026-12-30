@@ -75,8 +75,15 @@ def version_cmd(json_output: JsonOpt = False) -> None:
         p4a = status.pob4agents
         if p4a.detected:
             ver = p4a.version or "unknown"
-            eng = "engine ready" if p4a.engine_ready else "engine unbootstrapped"
-            console.print(f"  Dual stack   : READY (pob2 {ver} @ {p4a.binary_path}, {eng})")
+            eng = (
+                "engine + 1_0 tree ready"
+                if (p4a.engine_ready and p4a.tree_1_0_ready)
+                else ("engine ready (no 1_0 tree)" if p4a.engine_ready else "engine unbootstrapped")
+            )
+            badge = "READY" if (p4a.version_ok is not False and p4a.tree_1_0_ready) else "WARN"
+            console.print(f"  Dual stack   : {badge} (pob2 {ver} @ {p4a.binary_path}, {eng})")
+            for warn in p4a.compatibility_warnings:
+                console.print(f"  [yellow]! {warn}[/yellow]")
         else:
             console.print("  Dual stack   : poe2brain-only (pob2 CLI not detected on PATH)")
         console.print(f"  Game realm   : {status.game_realm or 'unset (poe2 init)'}")
@@ -150,8 +157,15 @@ def doctor_cmd(
         p4a = d.get("pob4agents") or {}
         if p4a.get("detected"):
             p4a_ver = p4a.get("version") or "unknown"
+            tree_tag = "1_0 tree ready" if p4a.get("tree_1_0_ready") else "1_0 tree missing"
+            state_badge = (
+                "[green]ready[/green]"
+                if (p4a.get("version_ok") is not False and p4a.get("tree_1_0_ready"))
+                else "[yellow]needs upgrade[/yellow]"
+            )
             console.print(
-                f"  pob4agents   : [green]ready[/green] (pob2 {p4a_ver} @ {p4a.get('binary_path')})"
+                f"  pob4agents   : {state_badge} "
+                f"(pob2 {p4a_ver} @ {p4a.get('binary_path')}, {tree_tag})"
             )
         else:
             console.print(
@@ -192,7 +206,7 @@ def setup_mcp_cmd(
             "-c",
             help=(
                 "Repeat for cursor, trae, claude, claude-desktop, codex, antigravity, "
-                "opencode, windsurf, cherry or all."
+                "opencode, windsurf, cherry, generic, or all."
             ),
         ),
     ] = None,
@@ -204,6 +218,23 @@ def setup_mcp_cmd(
             help="MCP profile ('core' or 'full'; both expose the 15 companion tools).",
         ),
     ] = "core",
+    with_pob4agents: Annotated[
+        bool,
+        typer.Option(
+            "--with-pob4agents",
+            help=(
+                "Emit unified dual-MCP config (`poe2brain` + `pob4agents`), auto-detecting "
+                "the local `pob2` binary and verifying zero tool-name collisions."
+            ),
+        ),
+    ] = False,
+    pob4agents_url: Annotated[
+        str | None,
+        typer.Option(
+            "--pob4agents-url",
+            help="Optional Streamable HTTP URL for remote/local `pob2-mcp` (e.g. http://127.0.0.1:38420/mcp).",
+        ),
+    ] = None,
     copy: Annotated[
         bool,
         typer.Option(
@@ -220,19 +251,33 @@ def setup_mcp_cmd(
     """Install MCP config for desktop clients or preview with --dry-run."""
     from poe2brain.setup.mcp_clients import setup_mcp_clients
 
-    targets = list(client) if client else ["cursor", "cherry"]
+    targets = list(client) if client else (["generic"] if with_pob4agents else ["cursor", "cherry"])
 
     def _render(d: dict[str, Any]) -> None:
-        console.print(
-            f"[bold green]MCP setup ready[/bold green] (profile=[cyan]{d['profile']}[/cyan], "
-            f"{d['tool_count']} tools, dry_run={d['dry_run']})"
-        )
+        if d.get("with_pob4agents"):
+            chk = d.get("tool_collision_check") or {}
+            p4a = d.get("pob4agents") or {}
+            p4a_ver = p4a.get("version") or "not detected"
+            p4a_cmd = p4a.get("configured_command") or p4a.get("url") or "pob2"
+            console.print(
+                f"[bold green]Dual-MCP setup ready[/bold green] "
+                f"(poe2brain + pob4agents | {chk.get('combined_tool_count', 25)} tools | "
+                f"collisions={chk.get('collision_count', 0)} | dry_run={d['dry_run']})"
+            )
+            console.print(f"  pob4agents : {p4a_cmd} (version={p4a_ver})")
+        else:
+            console.print(
+                f"[bold green]MCP setup ready[/bold green] (profile=[cyan]{d['profile']}[/cyan], "
+                f"{d['tool_count']} tools, dry_run={d['dry_run']})"
+            )
         for name, info in d["clients"].items():
             if name == "cherry":
                 clip_note = "（已复制到剪贴板！）" if info.get("copied_to_clipboard") else ""
                 console.print(f"  [bold]Cherry Studio[/bold] {clip_note}")
                 for step in info["steps_zh"]:
                     console.print(f"    • {step}")
+            elif name == "generic":
+                console.print("  [bold]Generic mcp.json[/bold] (ready-to-paste)")
             elif isinstance(info, list):
                 for item in info:
                     console.print(
@@ -242,15 +287,22 @@ def setup_mcp_cmd(
                 console.print(
                     f"  [bold]{name}[/bold] -> {info['path']} (written={info['written']})"
                 )
-            if dry_run and name != "cherry":
+            if dry_run and name not in ("cherry", "generic"):
                 preview = info[0] if isinstance(info, list) else info
                 console.print(preview["snippet"], markup=False, highlight=False)
-        if "cherry" in d["clients"]:
+        if "cherry" in d["clients"] or "generic" in d["clients"]:
             console.print(d["json_snippet"], markup=False, highlight=False)
 
     _run_cli(
         json_output,
-        lambda: setup_mcp_clients(targets, profile=profile, dry_run=dry_run, copy_clipboard=copy),
+        lambda: setup_mcp_clients(
+            targets,
+            profile=profile,
+            dry_run=dry_run,
+            copy_clipboard=copy,
+            with_pob4agents=with_pob4agents,
+            pob4agents_url=pob4agents_url,
+        ),
         _render,
     )
 

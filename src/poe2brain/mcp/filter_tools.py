@@ -190,9 +190,13 @@ def _resolve_build_filter_context(
     slot: str | None,
     slots: Sequence[str] | str | None = None,
     build_profile: Mapping[str, Any] | str | Path | None = None,
-) -> tuple[BuildFilterContext | None, tuple[Path, str] | None]:
+    milestone_profile: Mapping[str, Any] | str | Path | None = None,
+) -> tuple[BuildFilterContext | None, tuple[Path, str] | None, dict[str, Any] | None]:
     from poe2brain.config import get_pob_slot_snapshot_path
-    from poe2brain.filters.build_profile import parse_build_profile
+    from poe2brain.filters.build_profile import (
+        build_milestone_diff_context,
+        parse_build_profile,
+    )
     from poe2brain.filters.coop import (
         extract_build_filter_context_from_xml,
         get_archetype_filter_context,
@@ -238,10 +242,17 @@ def _resolve_build_filter_context(
         for s_name in combined_slots:
             contexts.append(_extract_slot_filter_context_fast(s_name))
 
-    if not contexts:
-        return None, None
-    context = contexts[0] if len(contexts) == 1 else merge_build_filter_contexts(contexts)
-    return context, new_slot
+    base_ctx: BuildFilterContext | None = None
+    if contexts:
+        base_ctx = contexts[0] if len(contexts) == 1 else merge_build_filter_contexts(contexts)
+
+    if milestone_profile is not None and not (
+        isinstance(milestone_profile, str) and not milestone_profile.strip()
+    ):
+        diff_ctx, diff_summary = build_milestone_diff_context(base_ctx, milestone_profile)
+        return diff_ctx, new_slot, diff_summary
+
+    return base_ctx, new_slot, None
 
 
 def _maybe_synthesize_sound_pack(
@@ -440,6 +451,7 @@ def execute_filter_generate(
     slot: str | None = None,
     slots: Sequence[str] | str | None = None,
     build_profile: Mapping[str, Any] | str | Path | None = None,
+    milestone_profile: Mapping[str, Any] | str | Path | None = None,
     highlight_bases: Sequence[str] | str | None = None,
     hide_classes: Sequence[str] | str | None = None,
     min_gem_level: int | None = None,
@@ -463,8 +475,12 @@ def execute_filter_generate(
 
     cn = get_game_realm() == GameRealm.CN
     target_dir = resolve_filter_install_dir(install_dir) if install else None
-    build_ctx, new_slot = _resolve_build_filter_context(
-        pob=pob, slot=slot, slots=slots, build_profile=build_profile
+    build_ctx, new_slot, milestone_diff = _resolve_build_filter_context(
+        pob=pob,
+        slot=slot,
+        slots=slots,
+        build_profile=build_profile,
+        milestone_profile=milestone_profile,
     )
     if strictness is not None:
         strict_tier = _resolve_strictness_tier(strictness)
@@ -594,6 +610,8 @@ def execute_filter_generate(
         out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
     if build_ctx is not None:
         out["build_tailoring"] = summarize_build_tailoring(build_ctx, gen.index)
+    if milestone_diff is not None:
+        out["milestone_diff"] = milestone_diff
     return _finish_filter_output(
         out,
         text=result.filter_text,
@@ -620,6 +638,7 @@ def execute_filter_restyle(
     slot: str | None = None,
     slots: Sequence[str] | str | None = None,
     build_profile: Mapping[str, Any] | str | Path | None = None,
+    milestone_profile: Mapping[str, Any] | str | Path | None = None,
     highlight_bases: Sequence[str] | str | None = None,
     hide_classes: Sequence[str] | str | None = None,
     min_gem_level: int | None = None,
@@ -708,8 +727,12 @@ def execute_filter_restyle(
     resolved_theme = _resolve_visual_theme(theme, look, cvd_safe=eff_cvd, default_preset=None)
     if not (eff_sound_style or custom_callouts or eff_warm_night or lowpass_hz is not None):
         eff_sound_style = "none"
-    build_ctx, new_slot = _resolve_build_filter_context(
-        pob=pob, slot=slot, slots=slots, build_profile=build_profile
+    build_ctx, new_slot, milestone_diff = _resolve_build_filter_context(
+        pob=pob,
+        slot=slot,
+        slots=slots,
+        build_profile=build_profile,
+        milestone_profile=milestone_profile,
     )
     custom_rules = parse_custom_rules(
         highlight_bases=highlight_bases,
@@ -779,6 +802,8 @@ def execute_filter_restyle(
     out["sound_pack"] = sound_pack.model_dump(mode="json") if sound_pack is not None else None
     if build_ctx is not None:
         out["build_tailoring"] = summarize_build_tailoring(build_ctx, adapter.generator.index)
+    if milestone_diff is not None:
+        out["milestone_diff"] = milestone_diff
     return _finish_filter_output(
         out,
         text=result.filter_text,
@@ -1025,6 +1050,7 @@ def poe2_filter_generate(
     slot: str | None = None,
     slots: list[str] | str | None = None,
     build_profile: dict[str, Any] | str | None = None,
+    milestone_profile: dict[str, Any] | str | None = None,
     highlight_bases: list[str] | str | None = None,
     hide_classes: list[str] | str | None = None,
     min_gem_level: int | None = None,
@@ -1045,7 +1071,7 @@ def poe2_filter_generate(
     offline_snapshot: str | None = None,
     bypass_cache: bool = False,
 ) -> dict[str, Any]:
-    """Generate a build-aware PoE2 filter from prices, PoB XML, or `pob4agents` JSON."""
+    """Generate a PoE2 filter from prices, PoB XML, `build_profile`, or `milestone_profile` diff."""
     return common._safe_tool_call(
         lambda: execute_filter_generate(
             strictness=strictness,
@@ -1067,6 +1093,7 @@ def poe2_filter_generate(
             slot=slot,
             slots=slots,
             build_profile=build_profile,
+            milestone_profile=milestone_profile,
             highlight_bases=highlight_bases,
             hide_classes=hide_classes,
             min_gem_level=min_gem_level,
@@ -1100,6 +1127,7 @@ def poe2_filter_restyle(
     slot: str | None = None,
     slots: list[str] | str | None = None,
     build_profile: dict[str, Any] | str | None = None,
+    milestone_profile: dict[str, Any] | str | None = None,
     highlight_bases: list[str] | str | None = None,
     hide_classes: list[str] | str | None = None,
     min_gem_level: int | None = None,
@@ -1116,7 +1144,7 @@ def poe2_filter_restyle(
     overwrite: bool = False,
     include_text: bool = False,
 ) -> dict[str, Any]:
-    """NeverSink tier/file. base_only=false injects live prices and build_profile highlights."""
+    """NeverSink tier/file. base_only=false injects live prices, build_profile, or milestone."""
     return common._safe_tool_call(
         lambda: execute_filter_restyle(
             source=source,
@@ -1135,6 +1163,7 @@ def poe2_filter_restyle(
             slot=slot,
             slots=slots,
             build_profile=build_profile,
+            milestone_profile=milestone_profile,
             highlight_bases=highlight_bases,
             hide_classes=hide_classes,
             min_gem_level=min_gem_level,

@@ -74,7 +74,9 @@ def local_engine_status() -> dict[str, Any]:
         "companion_of": "Path-of-Agents/pob4agents",
         "tool_count": 15,
         "pob4agents": pob4agents,
-        "dual_stack_ready": bool(db_ready and pob4agents["detected"]),
+        "dual_stack_ready": bool(
+            db_ready and pob4agents["detected"] and pob4agents.get("version_ok") is not False
+        ),
     }
 
 
@@ -144,6 +146,46 @@ def run_doctor(
                 "fix": "Check POE2BRAIN_PATCH and refresh poe2brain.",
             }
         )
+
+    p4a = local["pob4agents"]
+    if p4a.get("detected"):
+        from poe2brain.setup.pob4agents import (
+            MIN_RECOMMENDED_POB2_VERSION,
+            POB4AGENTS_BOOTSTRAP_HINT,
+            POB4AGENTS_UPGRADE_HINT,
+        )
+
+        if p4a.get("version_ok") is False:
+            issues.append(
+                {
+                    "code": "pob2_outdated",
+                    "message": (
+                        f"Detected pob2 {p4a.get('version') or 'unknown'} < "
+                        f"{MIN_RECOMMENDED_POB2_VERSION}; PoE2 1.0 dual-stack workflows "
+                        f"require pob2 >= {MIN_RECOMMENDED_POB2_VERSION}."
+                    ),
+                    "fix": POB4AGENTS_UPGRADE_HINT,
+                }
+            )
+        if not p4a.get("engine_ready"):
+            issues.append(
+                {
+                    "code": "pob2_engine_missing",
+                    "message": "Local pob2 slim PoB2 LuaJIT engine is not bootstrapped.",
+                    "fix": "pob2 bootstrap",
+                }
+            )
+        elif not p4a.get("tree_1_0_ready"):
+            issues.append(
+                {
+                    "code": "pob2_tree_1_0_missing",
+                    "message": (
+                        "Local pob2 engine lacks PoE2 1_0 passive tree data "
+                        "(TreeData/1_0 not found)."
+                    ),
+                    "fix": POB4AGENTS_BOOTSTRAP_HINT,
+                }
+            )
 
     network: dict[str, Any] | None = None
     if check_network:

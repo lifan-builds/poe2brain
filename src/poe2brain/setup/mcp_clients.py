@@ -36,6 +36,21 @@ CORE_MCP_TOOL_NAMES: frozenset[str] = frozenset(
     }
 )
 
+POB4AGENTS_MCP_TOOL_NAMES: frozenset[str] = frozenset(
+    {
+        "poe2_import_build",
+        "poe2_diagnose_build",
+        "poe2_inspect_build",
+        "poe2_what_if",
+        "poe2_export_build",
+        "poe2_ground",
+        "poe2_craft_and_item",
+        "poe2_trade_and_regex",
+        "poe2_get_guide",
+        "poe2_submit_cookbook",
+    }
+)
+
 SUPPORTED_MCP_CLIENTS: tuple[str, ...] = (
     "cursor",
     "trae",
@@ -46,10 +61,63 @@ SUPPORTED_MCP_CLIENTS: tuple[str, ...] = (
     "antigravity",
     "windsurf",
     "cherry",
+    "generic",
 )
 SUPPORTED_MCP_PROFILES: tuple[str, ...] = ("full", "core")
 
 _CODEX_SECTION_RE = re.compile(r"(?ms)^\[mcp_servers\.poe2brain\]\r?\n(?:^(?!\[).*?(?:\r?\n|\Z))*")
+
+
+def check_dual_stack_tool_collisions() -> dict[str, Any]:
+    """Verify zero MCP tool-name collisions between `poe2brain` and `pob4agents`."""
+    from poe2brain.mcp.catalog import TOOL_MODULES
+
+    poe2brain_names = frozenset(TOOL_MODULES)
+    collisions = sorted(poe2brain_names & POB4AGENTS_MCP_TOOL_NAMES)
+    return {
+        "poe2brain_tool_count": len(poe2brain_names),
+        "pob4agents_tool_count": len(POB4AGENTS_MCP_TOOL_NAMES),
+        "combined_tool_count": len(poe2brain_names | POB4AGENTS_MCP_TOOL_NAMES),
+        "collisions": collisions,
+        "collision_count": len(collisions),
+        "collision_free": len(collisions) == 0,
+    }
+
+
+def build_pob4agents_mcp_server_entry(
+    *,
+    pob2_path: str | None = None,
+    pob4agents_url: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build a canonical MCP server entry for companion `Path-of-Agents/pob4agents`."""
+    from poe2brain.setup.pob4agents import detect_pob4agents
+
+    info = detect_pob4agents()
+    if pob4agents_url and pob4agents_url.strip():
+        url = pob4agents_url.strip()
+        entry: dict[str, Any] = {"type": "http", "url": url}
+        meta = {**info, "transport": "streamable_http", "url": url}
+        return entry, meta
+
+    if pob2_path and pob2_path.strip():
+        raw_cmd = pob2_path.strip()
+        resolved_cmd = Path(raw_cmd).expanduser().as_posix() if "\\" in raw_cmd else raw_cmd
+    elif info.get("binary_path"):
+        resolved_cmd = _posix_path_str(Path(str(info["binary_path"])))
+    else:
+        resolved_cmd = "pob2"
+
+    entry = {
+        "command": resolved_cmd,
+        "args": ["mcp"],
+    }
+    meta = {
+        **info,
+        "transport": "stdio",
+        "configured_command": resolved_cmd,
+        "remote_mcp_default_url": "http://127.0.0.1:38420/mcp",
+    }
+    return entry, meta
 
 
 def resolve_uv_executable(explicit: str | None = None) -> str:
@@ -158,7 +226,12 @@ def _client_config_paths(home: Path | None = None) -> dict[str, list[Path]]:
 
 
 def _merge_json_mcp_file(
-    path: Path, entry: dict[str, Any], *, key: str = "mcpServers", dry_run: bool = False
+    path: Path,
+    entry: dict[str, Any],
+    *,
+    key: str = "mcpServers",
+    dry_run: bool = False,
+    server_entries: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     existing: dict[str, Any] = {}
     if path.is_file():
@@ -172,7 +245,9 @@ def _merge_json_mcp_file(
     servers = existing.setdefault(key, {})
     if not isinstance(servers, dict):
         raise ValueError(f"{path} has a non-object {key} section")
-    servers["poe2brain"] = entry
+    to_write = server_entries if server_entries is not None else {"poe2brain": entry}
+    for name, cfg in to_write.items():
+        servers[name] = cfg
 
     if not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -199,23 +274,39 @@ def _remove_json_mcp_entry(path: Path, *, key: str = "mcpServers", dry_run: bool
     return True
 
 
-def _format_codex_toml_block(entry: dict[str, Any]) -> str:
+def _format_codex_toml_block(entry: dict[str, Any], *, server_name: str = "poe2brain") -> str:
+    if "url" in entry:
+        url = json.dumps(entry["url"])
+        return f"[mcp_servers.{server_name}]\nurl = {url}\n"
     cmd = json.dumps(entry["command"])
     args = ", ".join(json.dumps(a) for a in entry["args"])
-    return f"[mcp_servers.poe2brain]\ncommand = {cmd}\nargs = [{args}]\n"
+    return f"[mcp_servers.{server_name}]\ncommand = {cmd}\nargs = [{args}]\n"
 
 
 def _merge_codex_toml_file(
-    path: Path, entry: dict[str, Any], *, dry_run: bool = False
+    path: Path,
+    entry: dict[str, Any],
+    *,
+    dry_run: bool = False,
+    server_entries: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    block = _format_codex_toml_block(entry)
-    content = path.read_text(encoding="utf-8") if path.is_file() else ""
-    if _CODEX_SECTION_RE.search(content):
-        updated = _CODEX_SECTION_RE.sub(lambda _: block, content, count=1)
-    else:
-        sep = "\n" if content and not content.endswith("\n") else ""
-        blank = "\n" if content.strip() else ""
-        updated = f"{content}{sep}{blank}{block}"
+    to_write = server_entries if server_entries is not None else {"poe2brain": entry}
+    updated = path.read_text(encoding="utf-8") if path.is_file() else ""
+    for server_name, cfg in to_write.items():
+        block = _format_codex_toml_block(cfg, server_name=server_name)
+        pattern = (
+            _CODEX_SECTION_RE
+            if server_name == "poe2brain"
+            else re.compile(
+                rf"(?ms)^\[mcp_servers\.{re.escape(server_name)}\]\r?\n(?:^(?!\[).*?(?:\r?\n|\Z))*"
+            )
+        )
+        if pattern.search(updated):
+            updated = pattern.sub(lambda _, blk=block: blk, updated, count=1)
+        else:
+            sep = "\n" if updated and not updated.endswith("\n") else ""
+            blank = "\n" if updated.strip() else ""
+            updated = f"{updated}{sep}{blank}{block}"
     if not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(updated, encoding="utf-8")
@@ -287,15 +378,20 @@ def setup_mcp_clients(
     home: Path | None = None,
     dry_run: bool = False,
     copy_clipboard: bool = False,
+    with_pob4agents: bool = False,
+    pob2_path: str | None = None,
+    pob4agents_url: str | None = None,
 ) -> dict[str, Any]:
-    """Configure one or more AI clients to connect to `poe2brain-mcp` with zero manual JSON."""
+    """Configure AI clients for `poe2brain-mcp` (and optionally `pob4agents`)."""
     normalized: list[str] = []
     for raw in clients:
         name = raw.strip().lower()
         if name == "cherry-studio":
             name = "cherry"
+        elif name in ("mcp.json", "mcp_json", "json"):
+            name = "generic"
         if name == "all":
-            normalized.extend(SUPPORTED_MCP_CLIENTS)
+            normalized.extend(c for c in SUPPORTED_MCP_CLIENTS if c != "generic")
         elif name in SUPPORTED_MCP_CLIENTS:
             normalized.append(name)
         else:
@@ -304,14 +400,37 @@ def setup_mcp_clients(
             )
     deduped = list(dict.fromkeys(normalized))
     if not deduped:
-        deduped = ["cursor", "cherry"]
+        deduped = ["generic"] if with_pob4agents else ["cursor", "cherry"]
 
     entry = build_mcp_server_entry(repo_dir=repo_dir, profile=profile, uv_path=uv_path)
-    json_snippet = json.dumps({"mcpServers": {"poe2brain": entry}}, indent=2, ensure_ascii=False)
+    server_entries: dict[str, dict[str, Any]] = {}
+    pob4agents_meta: dict[str, Any] | None = None
+    collision_report: dict[str, Any] | None = None
+
+    if with_pob4agents:
+        p4a_entry, pob4agents_meta = build_pob4agents_mcp_server_entry(
+            pob2_path=pob2_path, pob4agents_url=pob4agents_url
+        )
+        server_entries["pob4agents"] = p4a_entry
+        collision_report = check_dual_stack_tool_collisions()
+    server_entries["poe2brain"] = entry
+
+    json_snippet = json.dumps({"mcpServers": server_entries}, indent=2, ensure_ascii=False)
     paths_map = _client_config_paths(home)
     results: dict[str, Any] = {}
+    snippet = json_snippet
 
     for client in deduped:
+        if client == "generic":
+            copied = _copy_to_clipboard(json_snippet) if (copy_clipboard and not dry_run) else False
+            results["generic"] = {
+                "mode": "paste_mcp_json",
+                "copied_to_clipboard": copied,
+                "servers": list(server_entries),
+                "json": json_snippet,
+            }
+            continue
+
         if client == "cherry":
             copied = _copy_to_clipboard(json_snippet) if (copy_clipboard and not dry_run) else False
             results["cherry"] = {
@@ -320,7 +439,8 @@ def setup_mcp_clients(
                 "steps_zh": [
                     "打开 Cherry Studio → 设置 → MCP 服务器 → 添加服务器 → 从 JSON 导入",
                     "粘贴下方（或已复制的）JSON 并保存开启开关",
-                    "回到聊天窗口，点亮输入框下方的「MCP 工具/小锤子」图标并勾选 poe2brain",
+                    "回到聊天窗口，点亮输入框下方的「MCP 工具/小锤子」图标并勾选 poe2brain"
+                    + (" 与 pob4agents" if with_pob4agents else ""),
                 ],
                 "assistant_prompt_zh": (
                     "流放之路2机制、连法、配装、做装与市集价格必须先调 poe2brain 核实，"
@@ -339,42 +459,76 @@ def setup_mcp_clients(
             chosen = [target_paths[0]]
 
         key = "mcp" if client == "opencode" else "mcpServers"
-        definition = (
-            {"type": "local", "command": [entry["command"], *entry["args"]]}
-            if client == "opencode"
-            else entry
-        )
+        if client == "opencode":
+            client_servers: dict[str, dict[str, Any]] = {}
+            for srv_name, srv_cfg in server_entries.items():
+                if "url" in srv_cfg:
+                    client_servers[srv_name] = {"type": "remote", "url": srv_cfg["url"]}
+                else:
+                    client_servers[srv_name] = {
+                        "type": "local",
+                        "command": [srv_cfg["command"], *srv_cfg["args"]],
+                    }
+        else:
+            client_servers = server_entries
+
         snippet = (
-            _format_codex_toml_block(entry)
+            "\n".join(
+                _format_codex_toml_block(srv_cfg, server_name=srv_name).rstrip("\n")
+                for srv_name, srv_cfg in server_entries.items()
+            )
+            + "\n"
             if client == "codex"
-            else json.dumps({key: {"poe2brain": definition}}, indent=2, ensure_ascii=False)
+            else json.dumps({key: client_servers}, indent=2, ensure_ascii=False)
         )
         if len(deduped) == 1 and client == "opencode":
             json_snippet = snippet
         written_list = []
         for p in chosen:
             if client == "codex":
-                written_list.append(_merge_codex_toml_file(p, entry, dry_run=dry_run))
+                written_list.append(
+                    _merge_codex_toml_file(
+                        p, entry, dry_run=dry_run, server_entries=server_entries
+                    )
+                )
             else:
-                written_list.append(_merge_json_mcp_file(p, definition, key=key, dry_run=dry_run))
+                written_list.append(
+                    _merge_json_mcp_file(
+                        p,
+                        client_servers["poe2brain"],
+                        key=key,
+                        dry_run=dry_run,
+                        server_entries=client_servers,
+                    )
+                )
             if dry_run:
                 written_list[-1]["snippet"] = snippet
         results[client] = written_list[0] if len(written_list) == 1 else written_list
 
     clipboard_ok = False
-    if copy_clipboard and not dry_run and "cherry" not in results:
+    if copy_clipboard and not dry_run and "cherry" not in results and "generic" not in results:
         clipboard_ok = _copy_to_clipboard(snippet if len(deduped) == 1 else json_snippet)
 
     from poe2brain.mcp.catalog import TOOL_MODULES
 
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "profile": profile,
         "tool_count": len(CORE_MCP_TOOL_NAMES) if profile == "core" else len(TOOL_MODULES),
+        "with_pob4agents": with_pob4agents,
         "dry_run": dry_run,
         "entry": entry,
+        "entries": server_entries,
         "json_snippet": json_snippet,
         "copied_to_clipboard": clipboard_ok
-        or results.get("cherry", {}).get("copied_to_clipboard", False),
+        or results.get("cherry", {}).get("copied_to_clipboard", False)
+        or results.get("generic", {}).get("copied_to_clipboard", False),
         "clients": results,
     }
+    if with_pob4agents:
+        out["pob4agents"] = pob4agents_meta
+        out["tool_collision_check"] = collision_report
+        out["combined_tool_count"] = (
+            collision_report["combined_tool_count"] if collision_report else 25
+        )
+    return out

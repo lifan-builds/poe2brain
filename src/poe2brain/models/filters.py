@@ -259,6 +259,8 @@ class BuildFilterContext(Poe2Model):
     stat_gaps: list[str] = Field(default_factory=list)
     budget_tier: Literal["starter", "mid", "endgame", "high_investment"] | None = None
     min_ilvl: int | None = None
+    milestone_diff_only: bool = False
+    milestone_label: str | None = None
 
 
 class FilterHealReport(Poe2Model):
