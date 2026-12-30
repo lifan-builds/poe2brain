@@ -850,7 +850,7 @@ def compare_slots(
                 elif act_lvl is None:
                     if not act_name:
                         act_name = g_nm
-                    act_lvl = int(g.get("level") or 1)
+                    act_lvl = max(1, int(g.get("level") or 1) + int(g.get("corruptLevel") or 0))
             if isinstance(act_name, str) and act_name:
                 prev = out_map.get(act_name)
                 if prev is None:

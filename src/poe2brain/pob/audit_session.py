@@ -87,6 +87,20 @@ def _flask_warnings(
         )
 
 
+def _gem_own_level(gem: _Record) -> int | None:
+    """Gem's own level including corruption (`level + corruptLevel`), excluding gear bonuses."""
+    if gem.get("level") is None:
+        return None
+    return max(1, int(gem["level"]) + int(gem.get("corruptLevel") or 0))
+
+
+def _gem_effective_level(gem: _Record) -> int | None:
+    """Effective skill level used for gameplay thresholds (prefers PoB2 `effectiveLevel`)."""
+    if gem.get("effectiveLevel") is not None:
+        return max(1, int(gem["effectiveLevel"]))
+    return _gem_own_level(gem)
+
+
 def _curse_warning(name: str, level: int, character_level: int) -> UnmodeledMechanicWarning | None:
     # Use the player skill, never monster or rogue-exile variants with the same name.
     with GamedataDB(auto_sync=False) as db:
@@ -182,7 +196,7 @@ def gem_swap_warnings(before: _Record, after: _Record) -> list[str]:
                 1
                 for gk, gm in agems.items()
                 if gk in bgems
-                and gm.get("level") == bgems[gk].get("level")
+                and _gem_own_level(gm) == _gem_own_level(bgems[gk])
                 and gm.get("quality") == bgems[gk].get("quality")
             )
             same_slot = int(ag.get("slot") == bg.get("slot"))
@@ -210,14 +224,16 @@ def gem_swap_warnings(before: _Record, after: _Record) -> list[str]:
         for gk, gem in agems.items():
             name = gk[0]
             old = old_group.get(gk, {})
-            for attribute in ("level", "quality"):
-                value = gem.get(attribute)
-                prior = old.get(attribute)
+            for attribute, value, prior in (
+                ("level", _gem_own_level(gem), _gem_own_level(old)),
+                ("quality", gem.get("quality"), old.get("quality")),
+            ):
                 if value is not None and prior is not None and value < prior:
                     warnings.append(f"{name} {attribute} decreased from {prior} to {value}.")
             meta = metadata.get(name.lower())
-            if meta and _CURSE_CAP in meta["stat_ids"] and gem.get("level"):
-                if warning := _curse_warning(name, int(gem["level"]), after["stats"].level):
+            curse_level = _gem_effective_level(gem)
+            if meta and _CURSE_CAP in meta["stat_ids"] and curse_level:
+                if warning := _curse_warning(name, curse_level, after["stats"].level):
                     warnings.append(warning.reason)
     return warnings
 
@@ -344,8 +360,9 @@ def session_findings(
             matches["Grenade"][name].update(bound)
         if creates_oil_ground(meta):
             oil[name].update(bound)
-        if level >= 65 and _CURSE_CAP in meta["stat_ids"] and gem.get("level"):
-            if warning := _curse_warning(name, int(gem["level"]), level):
+        curse_level = _gem_effective_level(gem)
+        if level >= 65 and _CURSE_CAP in meta["stat_ids"] and curse_level:
+            if warning := _curse_warning(name, curse_level, level):
                 found.warnings.append(warning)
 
     sets = {int(nid): ws for ws in WEAPON_SETS for nid in tree.get(f"weaponSet{ws}NodeIds") or ()}

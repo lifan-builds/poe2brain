@@ -361,3 +361,86 @@ def test_what_if_apply_preserves_main_skill_with_empty_borrow_slots(shared_pob_s
         assert report.applied is True
         assert report.no_op is False
         assert svc.get_stats(slot=slot).main_skill == "Oil Grenade"
+
+
+def test_corrupted_curse_level_and_swap_warnings(shared_pob_service, replay_xml):
+    from types import SimpleNamespace
+
+    from poe2brain.pob.audit_session import gem_swap_warnings
+
+    # Synthetic unit checks: level 17 + corruptLevel +1 = 18 clears Lv82+ cap; -1 drops to 16.
+    plus_one = _skill("Elemental Weakness")
+    plus_one["gems"][0].update({"level": 17, "corruptLevel": 1})
+    assert "curse_monster_level_cap" not in _warnings(plus_one, level=97)
+
+    minus_one = _skill("Elemental Weakness")
+    minus_one["gems"][0].update({"level": 18, "corruptLevel": -1})
+    w_minus = _warnings(minus_one, level=97)["curse_monster_level_cap"]
+    assert "level 17" in w_minus.reason
+
+    boosted = _skill("Temporal Chains")
+    boosted["gems"][0].update({"level": 16, "corruptLevel": 0, "effectiveLevel": 18})
+    assert "curse_monster_level_cap" not in _warnings(boosted, level=97)
+
+    # gem_swap_warnings detects dropping corruption +1 -> 0 as a level decrease (21 -> 20).
+    before = {
+        "skills": {
+            "socketGroups": [
+                {
+                    "index": 1,
+                    "enabled": True,
+                    "gems": [
+                        {
+                            "name": "Incendiary Shot",
+                            "level": 20,
+                            "corruptLevel": 1,
+                            "quality": 20,
+                        }
+                    ],
+                }
+            ]
+        },
+        "stats": SimpleNamespace(level=95),
+    }
+    after = {
+        "skills": {
+            "socketGroups": [
+                {
+                    "index": 1,
+                    "enabled": True,
+                    "gems": [
+                        {
+                            "name": "Incendiary Shot",
+                            "level": 20,
+                            "corruptLevel": 0,
+                            "quality": 20,
+                        }
+                    ],
+                }
+            ]
+        },
+        "stats": SimpleNamespace(level=95),
+    }
+    assert any(
+        "Incendiary Shot level decreased from 21 to 20." in w
+        for w in gem_swap_warnings(before, after)
+    )
+
+    # Live PoB2 audit: level 17 uncorrupted warns; level 17 with corruptLevel="1" clears the cap.
+    svc = shared_pob_service
+    ew_17_plain = replay_xml.replace(
+        '<Gem nameSpec="Elemental Weakness" level="8" quality="0" enabled="true"/>',
+        '<Gem nameSpec="Elemental Weakness" level="17" quality="20" enabled="true"/>',
+    )
+    ew_17_corrupt = replay_xml.replace(
+        '<Gem nameSpec="Elemental Weakness" level="8" quality="0" enabled="true"/>',
+        '<Gem nameSpec="Elemental Weakness" level="17" quality="20" enabled="true" '
+        'corrupted="true" corruptLevel="1"/>',
+    )
+    with svc.ephemeral_slot("ew_plain") as s1, svc.ephemeral_slot("ew_corrupt") as s2:
+        svc.load_build(ew_17_plain, slot=s1)
+        svc.load_build(ew_17_corrupt, slot=s2)
+        audit_plain = svc.audit_build(slot=s1)
+        audit_corrupt = svc.audit_build(slot=s2)
+    assert any(w.code == "curse_monster_level_cap" for w in audit_plain.unmodeled_mechanics)
+    assert not any(w.code == "curse_monster_level_cap" for w in audit_corrupt.unmodeled_mechanics)

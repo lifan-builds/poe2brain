@@ -477,7 +477,8 @@ return function(ctx)
 					local gemData = gem.gemData
 					local granted = (gemData and gemData.grantedEffect) or gem.grantedEffect
 					if granted and not granted.support then
-						local lvl = granted.levels and granted.levels[tonumber(gem.level) or 1] or {}
+						local effLvl = math.max(1, (tonumber(gem.level) or 1) + (tonumber(gem.corruptLevel) or 0))
+						local lvl = granted.levels and granted.levels[effLvl] or {}
 						local noRes = (gem.noReservation == true)
 							or (grpItemGranted and safeNum(lvl.spiritReservationFlat, 0) == 0 and safeNum(lvl.spiritReservationPercent, 0) == 0)
 						local bf = noRes and 0 or safeNum(lvl.spiritReservationFlat, 0)
@@ -521,6 +522,13 @@ return function(ctx)
 			for gIdx, gem in ipairs(group.gemList or {}) do
 				local gemData = gem.gemData
 				local granted = gemData and gemData.grantedEffect or gem.grantedEffect
+				local baseLevel = tonumber(gem.level) or 1
+				local corruptLevel = tonumber(gem.corruptLevel) or 0
+				local corrupted = (gem.corrupted == true) or (corruptLevel ~= 0)
+				local effectiveLevel = math.max(1, baseLevel + corruptLevel)
+				if gem.displayEffect and tonumber(gem.displayEffect.level) then
+					effectiveLevel = tonumber(gem.displayEffect.level)
+				end
 				gems[#gems + 1] = {
 					index = gIdx,
 					name = (gemData and gemData.name) or (gem.nameSpec ~= "" and gem.nameSpec) or gem.skillId or "Unknown",
@@ -529,7 +537,10 @@ return function(ctx)
 					gameId = (gemData and gemData.gameId) or dkjson.null,
 					skillId = gem.skillId or (granted and granted.id) or dkjson.null,
 					isSupport = (granted and granted.support) == true,
-					level = tonumber(gem.level) or 1,
+					level = baseLevel,
+					corruptLevel = corruptLevel,
+					corrupted = corrupted,
+					effectiveLevel = effectiveLevel,
 					requiredLevel = gem.reqLevel or dkjson.null,
 					quality = tonumber(gem.quality) or 0,
 					enabled = gem.enabled ~= false,

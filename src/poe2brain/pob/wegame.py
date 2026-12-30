@@ -1018,6 +1018,7 @@ def _quest_config_inputs(
         m_num = re.search(r"[+-]?\d+(?:\.\d+)?", en)
         val = abs(float(m_num.group(0))) if m_num else 1.0
         tpl = re.sub(r"[+-]?\d+(?:\.\d+)?", "#", en.lower())
+        tpl = re.sub(r"\bglobal\s+", "", tpl)
         tpl = re.sub(r"\s+", " ", tpl).strip()
         return tpl, val
 
@@ -1670,6 +1671,7 @@ def wegame_bundle_to_pob2_xml(
                     gem_id="" if effect else gid,
                     skill_id=skill_id,
                     enable_global=not effect,
+                    corrupted=bool(g_obj.get("corrupted")) or bool(c_lvl),
                     corrupt_level=c_lvl,
                     minion=spec_id,
                     note=_gem_note(g_obj),

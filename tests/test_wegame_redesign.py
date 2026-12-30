@@ -568,3 +568,118 @@ def test_switchable_ascendancy_link_identity():
         "Rapid Attacks II",
         "Elemental Penetration",
     ]
+
+
+def test_wegame_multiline_custom_mods_and_karui_lesson_preserve_newlines(shared_pob_service):
+    bundle = {
+        "roleInfo": {"role": {"name": "自定义词缀测试", "level": 97, "class_name": "古灵使徒"}},
+        "talentTree": {
+            "talent_tree": {
+                "hashes": [60287, 61963],
+                "specialisations": {"set1": [], "set2": [], "set3": []},
+                "skill_overrides": {
+                    "60287": {
+                        "id": "AscendancyMercenary3Notable2_1",
+                        "stats": [
+                            "所有需要[Strength|力量]的技能等级 +2",
+                            "+20 最大生命",
+                        ],
+                    },
+                    "61963": {
+                        "id": "QuestFlagRewardPassiveAct4KaomTotemUsed",
+                        "stats": ["[Armour|护甲]，[Evasion|闪避]与[EnergyShield|能量护盾]提高 30%"],
+                    },
+                },
+                "quest_stats": [],
+            }
+        },
+        "equipments": {"equipments": []},
+        "skills": {"skills": []},
+    }
+    xml_str, _ = wegame_bundle_to_pob2_xml(bundle)
+    root = ET.fromstring(xml_str)
+    # Karui Lesson (61963) matches the native quest choice instead of leaking into customMods.
+    quest_inp = root.find(
+        "./Config/ConfigSet/Input[@name='questAct 4Eye of HinekoraTribal Medicine']"
+    )
+    assert quest_inp is not None
+    assert "Armour, Evasion and Energy Shield" in (quest_inp.get("string") or "")
+
+    # Multi-line custom modifiers use PoB2's native <CustomModifierBlock>, never attribute &#10;.
+    assert root.find("./Config/ConfigSet/Input[@name='customMods']") is None
+    block = root.find("./Config/ConfigSet/CustomModifierBlock")
+    assert block is not None and block.text is not None
+    assert block.text.splitlines() == [
+        "+2 to Level of all Skills with a Strength requirement",
+        "+20 to maximum Life",
+    ]
+
+    with shared_pob_service.ephemeral_slot("wegame_custom_mods") as slot:
+        shared_pob_service.load_build(xml_str, slot=slot)
+        insp = shared_pob_service.inspect_build(slot)
+    cfg = insp["config"]
+    assert cfg["customMods"].splitlines() == [
+        "+2 to Level of all Skills with a Strength requirement",
+        "+20 to maximum Life",
+    ]
+    assert cfg["unparsedCustomMods"] == []
+    tribal = next(
+        q for q in cfg["questRewards"] if q["key"] == "questAct 4Eye of HinekoraTribal Medicine"
+    )
+    assert tribal["selected"] is True
+    assert tribal["reward"] == "30% increased Armour, Evasion and Energy Shield"
+
+
+def test_wegame_corrupted_gem_level_and_flag_roundtrip(shared_pob_service):
+    bundle = {
+        "roleInfo": {"role": {"name": "腐化宝石测试", "level": 97, "class_name": "古灵使徒"}},
+        "talentTree": {"talent_tree": {"hashes": []}},
+        "equipments": {"equipments": []},
+        "skills": {
+            "skills": [
+                {
+                    "baseType": "元素要害",
+                    "inventoryId": "Skill",
+                    "corrupted": True,
+                    "properties": [
+                        {"name": "等级", "values": [["18", 1]]},
+                        {"name": "", "values": [["技能石等级 17", 0]]},
+                        {"name": "", "values": [["由腐化 +1 等级", 1]]},
+                        {"name": "[Quality|品质]", "values": [["+20%", 1]]},
+                    ],
+                },
+                {
+                    "baseType": "永恒狂怒",
+                    "inventoryId": "Skill",
+                    "corrupted": True,
+                    "properties": [
+                        {"name": "等级", "values": [["14", 0]]},
+                        {"name": "[Quality|品质]", "values": [["+23%", 1]]},
+                    ],
+                },
+            ]
+        },
+    }
+    xml_str, _ = wegame_bundle_to_pob2_xml(bundle)
+    root = ET.fromstring(xml_str)
+    ew = root.find(".//Gem[@nameSpec='Elemental Weakness']")
+    er = root.find(".//Gem[@nameSpec='Eternal Rage']")
+    assert ew is not None and ew.get("level") == "17"
+    assert ew.get("corrupted") == "true" and ew.get("corruptLevel") == "1"
+    assert er is not None and er.get("corrupted") == "true" and er.get("corruptLevel") is None
+
+    with shared_pob_service.ephemeral_slot("wegame_corrupt_gem") as slot:
+        shared_pob_service.load_build(xml_str, slot=slot)
+        insp = shared_pob_service.inspect_build(slot)
+        audit = shared_pob_service.audit_build(slot=slot)
+    gems_by_name = {
+        g["name"]: g for sg in insp["skills"]["socketGroups"] for g in sg["gems"]
+    }
+    ew_gem = gems_by_name["Elemental Weakness"]
+    assert ew_gem["level"] == 17
+    assert ew_gem["corruptLevel"] == 1
+    assert ew_gem["corrupted"] is True
+    assert ew_gem["effectiveLevel"] == 18
+    assert gems_by_name["Eternal Rage"]["corrupted"] is True
+    assert gems_by_name["Eternal Rage"]["corruptLevel"] == 0
+    assert not any(w.code == "curse_monster_level_cap" for w in audit.unmodeled_mechanics)

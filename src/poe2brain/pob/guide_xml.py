@@ -391,6 +391,7 @@ def gem_xml(
     gem_id: str,
     enabled: bool = True,
     skill_id: str = "",
+    corrupted: bool = False,
     corrupt_level: int = 0,
     minion: str | None = None,
     enable_global: bool = False,
@@ -409,6 +410,8 @@ def gem_xml(
         attrs.append(f"gemId={xml_quoteattr(gem_id)}")
     elif skill_id:
         attrs.append(f"skillId={xml_quoteattr(skill_id)}")
+    if corrupted or corrupt_level:
+        attrs.append('corrupted="true"')
     if corrupt_level:
         attrs.append(f'corruptLevel="{corrupt_level}"')
     if note:
@@ -457,11 +460,25 @@ def config_xml(
         lines.append('    <ConfigSet id="1"/>')
     else:
         lines.append('    <ConfigSet id="1">')
+        custom_mods: list[str] = []
         for name, kind, value in inputs:
+            # PoB2's Lua XML parser drops numeric entities like `&#10;` inside attributes,
+            # so serialize custom modifiers via native `<CustomModifierBlock>` element text
+            # to preserve newlines in both PoB2 and standard XML parsers.
+            if name == "customMods" and kind == "string":
+                if value.strip():
+                    custom_mods.append(value)
+                continue
             lines.append(f"      <Input name={xml_quoteattr(name)} {kind}={xml_quoteattr(value)}/>")
         if broken_faces is not None:
             lines.append(
                 f'      <Placeholder name="configBossFaceBroken" number="{broken_faces}"/>'
+            )
+        if custom_mods:
+            body = xml_escape("\n".join(custom_mods))
+            lines.append(
+                '      <CustomModifierBlock title="Default" enabled="true">'
+                f"{body}</CustomModifierBlock>"
             )
         lines.append("    </ConfigSet>")
     lines.append("  </Config>")
