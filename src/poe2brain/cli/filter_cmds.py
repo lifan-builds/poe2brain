@@ -253,7 +253,7 @@ def filter_generate_cmd(
         int | None,
         typer.Option(
             "--min-gem-level",
-            help="Show Uncut Skill/Spirit/Support Gems >= N and hide < N.",
+            help="Show Uncut Skill and Spirit Gems >= N and hide < N.",
         ),
     ] = None,
     chancing_base: Annotated[
@@ -458,7 +458,7 @@ def filter_restyle_cmd(
         int | None,
         typer.Option(
             "--min-gem-level",
-            help="Show Uncut Skill/Spirit/Support Gems >= N and hide < N.",
+            help="Show Uncut Skill and Spirit Gems >= N and hide < N.",
         ),
     ] = None,
     chancing_base: Annotated[
