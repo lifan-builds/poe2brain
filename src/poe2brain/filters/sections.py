@@ -521,12 +521,12 @@ def emit_custom_rule_blocks(
             )
         )
 
-    # 3. Minimum Uncut Gem Level (show >= N, hide < N)
+    # 3. Minimum Uncut Skill/Spirit Gem Level. Support gems use tiers instead.
     if custom_rules.min_gem_level is not None:
         min_lvl = int(custom_rules.min_gem_level)
         if not (1 <= min_lvl <= 21):
             raise ValueError(f"min_gem_level must be in [1, 21], got {min_lvl}.")
-        gem_class_cond = 'Class == "Uncut Skill Gems" "Uncut Spirit Gems" "Uncut Support Gems"'
+        gem_class_cond = 'Class == "Uncut Skill Gems" "Uncut Spirit Gems"'
         gem_style = theme.tiers["s"] if min_lvl >= 20 else theme.tiers["a"]
         blocks.append(
             _render_show_block(
@@ -536,7 +536,7 @@ def emit_custom_rule_blocks(
                 gem_style,
                 sound_pack=sound_pack,
                 require_custom_sounds=require_custom_sounds,
-                section_comment=f"Custom Build Overrides — Uncut Gems >= Lv {min_lvl}",
+                section_comment=f"Custom Build Overrides — Uncut Skill/Spirit Gems >= Lv {min_lvl}",
             )
         )
         if min_lvl > 1:

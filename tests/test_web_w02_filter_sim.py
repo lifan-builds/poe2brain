@@ -326,6 +326,18 @@ def test_declarative_custom_rules_on_generate_and_validate_and_simulate() -> Non
     assert gem_18.action == "Hide"
     assert gem_18.meta_tier == "min_gem_level_19_hide"
 
+    support_gem = sim.evaluate(
+        SimulatedDropItem(
+            base_type="Uncut Support Gem",
+            item_class="Uncut Support Gems",
+            gem_level=5,
+            item_level=55,
+            area_level=80,
+        )
+    )
+    assert support_gem.action == "Show"
+    assert support_gem.meta_type != "custom_override"
+
 
 def test_custom_rules_restyle_base_only_and_precedence(tmp_path: Path) -> None:
     base_filter = tmp_path / "base_local.filter"
